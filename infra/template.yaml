@@ -12,7 +12,16 @@ Parameters:
     Type: String
     Default: ""
     Description: The verified SES identity (the address itself, or its domain)
+  DashboardDomain:
+    Type: String
+    Default: ""
+    Description: Own domain for the dashboard. Empty uses the CloudFront address only.
+  DashboardCertArn:
+    Type: String
+    Default: ""
+    Description: Issued ACM certificate for DashboardDomain. CloudFront needs it in us-east-1.
 Conditions:
+  HasDomain: !Not [!Equals [!Ref DashboardDomain, ""]]
   HasEmail: !Not [!Equals [!Ref EmailFrom, ""]]
 Resources:
   Table:
@@ -34,7 +43,7 @@ Resources:
       PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
       CorsConfiguration:
         CorsRules:
-          - AllowedOrigins: [!Sub "https://${Cdn.DomainName}"]
+          - AllowedOrigins: [!Sub "https://${Cdn.DomainName}", !If [HasDomain, !Sub "https://${DashboardDomain}", !Ref AWS::NoValue]]
             AllowedMethods: [PUT, GET]
             AllowedHeaders: ["content-type"]
             MaxAge: 600
@@ -68,6 +77,11 @@ Resources:
         HttpVersion: http2and3
         PriceClass: PriceClass_200
         DefaultRootObject: index.html
+        Aliases: !If [HasDomain, [!Ref DashboardDomain], !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - HasDomain
+          - { AcmCertificateArn: !Ref DashboardCertArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+          - !Ref AWS::NoValue
         Origins:
           - Id: web
             DomainName: !GetAtt WebBucket.RegionalDomainName
@@ -161,14 +175,14 @@ Resources:
           BUCKET_NAME: !Ref FilesBucket
           SIGNING_SECRET: !Ref SigningSecret
           EMAIL_FROM: !Ref EmailFrom
-          ALLOWED_ORIGINS: !Sub "https://${Cdn.DomainName}"
+          ALLOWED_ORIGINS: !If [HasDomain, !Sub "https://${Cdn.DomainName},https://${DashboardDomain}", !Sub "https://${Cdn.DomainName}"]
   HttpApi:
     Type: AWS::ApiGatewayV2::Api
     Properties:
       Name: ssnhacks-api
       ProtocolType: HTTP
       CorsConfiguration:
-        AllowOrigins: [!Sub "https://${Cdn.DomainName}"]
+        AllowOrigins: [!Sub "https://${Cdn.DomainName}", !If [HasDomain, !Sub "https://${DashboardDomain}", !Ref AWS::NoValue]]
         AllowHeaders: [authorization, content-type]
         AllowMethods: [GET, POST, PUT, PATCH, DELETE]
         MaxAge: 600
@@ -218,7 +232,7 @@ Resources:
     Properties: { FunctionName: !Ref ApiFunction, Action: "lambda:InvokeFunction", Principal: events.amazonaws.com, SourceArn: !GetAtt ReleaseHolds.Arn }
 Outputs:
   ApiUrl: { Value: !GetAtt HttpApi.ApiEndpoint }
-  DashboardUrl: { Value: !Sub "https://${Cdn.DomainName}" }
+  DashboardUrl: { Value: !If [HasDomain, !Sub "https://${DashboardDomain}", !Sub "https://${Cdn.DomainName}"] }
   DistributionId: { Value: !Ref Cdn }
   WebBucketName: { Value: !Ref WebBucket }
   UserPoolId: { Value: !Ref UserPool }

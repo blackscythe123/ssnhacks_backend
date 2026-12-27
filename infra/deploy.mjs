@@ -34,6 +34,10 @@ if (!secret) {
 
 const params = [`CodeBucket=${bucket}`, `CodeKey=${codeKey}`, `SigningSecret=${secret}`]
 if (process.env.EMAIL_FROM) params.push(`EmailFrom=${process.env.EMAIL_FROM}`, `EmailIdentity=${process.env.EMAIL_IDENTITY || process.env.EMAIL_FROM}`)
+if (process.env.DASHBOARD_DOMAIN) {
+  if (!process.env.DASHBOARD_CERT_ARN) throw new Error('DASHBOARD_DOMAIN needs DASHBOARD_CERT_ARN (an issued certificate in us-east-1)')
+  params.push(`DashboardDomain=${process.env.DASHBOARD_DOMAIN}`, `DashboardCertArn=${process.env.DASHBOARD_CERT_ARN}`)
+}
 console.log('deploying the stack (the first time takes a few minutes)')
 try {
   aws('cloudformation', 'deploy', '--stack-name', stack, '--template-file', 'infra/template.yaml', '--capabilities', 'CAPABILITY_NAMED_IAM',

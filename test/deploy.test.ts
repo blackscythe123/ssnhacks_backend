@@ -22,6 +22,14 @@ describe('aws template', () => {
     expect(t).toMatch(/AllowedFirstAuthFactors: \[PASSWORD\]/)
     expect(t + readFileSync('web/src/cognito.ts', 'utf8')).not.toMatch(/EMAIL_OTP|ALLOW_USER_AUTH\b/)
   })
+  it('the_own_domain_is_allowed_everywhere_the_cloudfront_address_is', () => {
+    const origins = t.split('\n').filter((l) => /AllowedOrigins:|AllowOrigins:|ALLOWED_ORIGINS:/.test(l))
+    expect(origins).toHaveLength(3)
+    for (const l of origins) expect(l).toContain('https://${DashboardDomain}')
+  })
+  it('the_live_test_refuses_to_run_once_real_accounts_exist', () => {
+    expect(readFileSync('web/e2e/live-smoke.mjs', 'utf8')).toContain('Real accounts exist')
+  })
   it('no_bucket_is_public', () => {
     expect(t.match(/Type: AWS::S3::Bucket$/gm)).toHaveLength(2)
     expect(t.match(/RestrictPublicBuckets: true/g)).toHaveLength(2)

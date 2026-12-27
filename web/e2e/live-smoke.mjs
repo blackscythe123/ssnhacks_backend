@@ -14,6 +14,9 @@ const out = Object.fromEntries(aws('cloudformation', 'describe-stacks', '--stack
 const table = 'ssnhacks-main', files = out.WebBucketName.replace('-web-', '-files-')
 if (aws('dynamodb', 'scan', '--table-name', table, '--select', 'COUNT').Count) throw new Error('The table has data. This test only runs on an empty system.')
 
+// Cleanup empties the table, so never run while real people could be using the site.
+if (aws('cognito-idp', 'list-users', '--user-pool-id', out.UserPoolId, '--limit', '1').Users.length) throw new Error('Real accounts exist. This test only runs on an empty system.')
+
 let bad = 0
 const ok = (name, pass, extra = '') => { console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}${pass ? '' : ` ${extra}`}`); if (!pass) bad++ }
 const users = {}
