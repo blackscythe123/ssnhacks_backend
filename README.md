@@ -54,4 +54,4 @@ AWS_PROFILE=... EMAIL_FROM=team@example.org EMAIL_IDENTITY=example.org pnpm run 
 AWS_PROFILE=... node web/e2e/live-smoke.mjs                 # walks the live system; only runs while it has no data
 ```
 
-Verify the sender (an address or a domain) in SES before setting `EMAIL_FROM`. Keep passing it on later deploys. Until it is set, no email is sent and nobody can sign in with an emailed code. Give staff their role by adding them to the `reviewer`, `volunteer` or `admin` group in the Cognito user pool.
+Verify the sender (an address or a domain) in SES before setting `EMAIL_FROM`. Keep passing it on later deploys. Sign-in is email and password; a code is emailed only to confirm a new account or reset a password. Give staff their role by adding them to the `reviewer`, `volunteer` or `admin` group in the Cognito user pool.

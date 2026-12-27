@@ -21,7 +21,13 @@ export function App() {
   useEffect(() => { document.title = `${titleFor(route)} · SSN Hacks` }, [route])
 
   if (route === '/login' || !session) return <Login />
-  if (!me) return <main className="center-page">{error ? <ErrorNote error={`Could not reach the API: ${error}`} /> : <Loading />}</main>
+  if (!me) return <main className="center-page">{error ? (
+    <div className="stack">
+      <ErrorNote error={`Could not load your account: ${error}`} />
+      <button className="btn" onClick={() => location.reload()}>Try again</button>
+      <button className="linkish" onClick={signOut}>Sign out</button>
+    </div>
+  ) : <Loading />}</main>
 
   const groups: [string, Link[]][] = []
   if (me.user.roles.includes('participant')) groups.push(['Your team', [

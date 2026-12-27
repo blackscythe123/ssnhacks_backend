@@ -7,7 +7,7 @@ Parameters:
   EmailFrom:
     Type: String
     Default: ""
-    Description: Sender address. Its SES identity must already be verified. Empty turns email and emailed sign-in codes off.
+    Description: Sender address. Its SES identity must already be verified. Empty turns our emails off, and Cognito falls back to its own sender (50 a day).
   EmailIdentity:
     Type: String
     Default: ""
@@ -92,7 +92,8 @@ Resources:
       AccountRecoverySetting: { RecoveryMechanisms: [{ Name: verified_email, Priority: 1 }] }
       Policies:
         SignInPolicy:
-          AllowedFirstAuthFactors: !If [HasEmail, [PASSWORD, EMAIL_OTP], [PASSWORD]]
+          AllowedFirstAuthFactors: [PASSWORD] # no emailed code per sign-in: too many emails
+        PasswordPolicy: { MinimumLength: 10, RequireLowercase: false, RequireUppercase: false, RequireNumbers: false, RequireSymbols: false }
       EmailConfiguration: !If
         - HasEmail
         - EmailSendingAccount: DEVELOPER
@@ -101,7 +102,7 @@ Resources:
         - EmailSendingAccount: COGNITO_DEFAULT
       VerificationMessageTemplate:
         DefaultEmailOption: CONFIRM_WITH_CODE
-        EmailSubject: Your SSN Hacks sign-in code
+        EmailSubject: Your SSN Hacks code
         EmailMessage: "Your SSN Hacks code is {####}. It expires soon. If you did not ask for it, ignore this email."
   UserPoolClient:
     Type: AWS::Cognito::UserPoolClient
@@ -110,8 +111,8 @@ Resources:
       UserPoolId: !Ref UserPool
       GenerateSecret: false
       # ADMIN_USER_PASSWORD needs AWS credentials; it is there for smoke tests, not for visitors.
-      ExplicitAuthFlows: [ALLOW_USER_AUTH, ALLOW_REFRESH_TOKEN_AUTH, ALLOW_ADMIN_USER_PASSWORD_AUTH]
-      PreventUserExistenceErrors: LEGACY # the sign-in page needs to know when to create an account
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH, ALLOW_ADMIN_USER_PASSWORD_AUTH]
+      PreventUserExistenceErrors: LEGACY # so the page can help someone who never confirmed their account
       IdTokenValidity: 60
       TokenValidityUnits: { IdToken: minutes }
   ReviewerGroup: { Type: "AWS::Cognito::UserPoolGroup", Properties: { GroupName: reviewer, UserPoolId: !Ref UserPool } }

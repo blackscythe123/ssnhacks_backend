@@ -22,5 +22,7 @@ export default defineConfig({
       },
     },
     { command: 'npx vite --port 5174 --strictPort --bypass-lock', port: 5174, reuseExistingServer: false, env: { VITE_API_URL: 'http://localhost:3001', VITE_DEV_LOGIN: '1' } },
+    // Same dashboard with the real email and password sign-in, for login.spec.ts (Cognito is faked there).
+    { command: 'npx vite --port 5175 --strictPort --bypass-lock', port: 5175, reuseExistingServer: false, env: { VITE_API_URL: 'http://localhost:3001', VITE_DEV_LOGIN: '0', VITE_COGNITO_CLIENT_ID: 'test-client', VITE_COGNITO_REGION: 'ap-south-1' } },
   ],
 })

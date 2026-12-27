@@ -10,6 +10,7 @@ Each locked decision has a test or check that fails the build if it is broken.
 | 2026-12-28 | Region ap-south-1 (Mumbai), shared AWS account `cop-2.0`. Every resource is named `ssnhacks-*` and tagged | Never touch the other project's resources | review |
 | 2026-12-28 | AWS SDK is not bundled. The Lambda Node runtime provides it | Smaller, faster cold starts | `test/decisions.test.ts` aws_sdk_is_not_bundled_into_the_lambda |
 | 2026-12-28 | Bulk email goes out in a background Lambda run and never fails the request | 300 emails would not fit in API Gateway's 30 s limit | `test/deploy.test.ts` one_bad_address_does_not_stop_the_rest, k6 email count |
+| 2026-12-28 | Sign-in is email and password; a code is emailed only for a new account or a reset | We can't send an email on every sign-in | `test/deploy.test.ts` signing_in_again_never_sends_an_email, `web/e2e/login.spec.ts` |
 
 ## Account state (28 Dec 2026)
 - Lambda concurrency in ap-south-1: 1000 (raised from 10, case closed 20 Dec).

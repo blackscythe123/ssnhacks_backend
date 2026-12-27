@@ -15,12 +15,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setError(null)
     } catch (e) { setError((e as Error).message) }
   }
+  useEffect(() => {
+    const out = () => { setMe(null); setSession(null) }
+    window.addEventListener('ssnhacks:signed-out', out)
+    return () => window.removeEventListener('ssnhacks:signed-out', out)
+  }, [])
   useEffect(() => { if (session) void refreshMe(); else setMe(null) }, [session])
   return (
     <C.Provider value={{
       session, me, refreshMe, error,
       // Forget the previous person at once, so nothing acts on their details after a switch.
-      signIn: (s) => { setMe(null); saveSession(s); setSession(s) },
+      signIn: (s) => { setMe(null); setError(null); saveSession(s); setSession(s) },
       signOut: () => { setMe(null); saveSession(null); setSession(null); location.hash = '#/login' },
     }}>{children}</C.Provider>
   )

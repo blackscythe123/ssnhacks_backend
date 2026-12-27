@@ -18,6 +18,10 @@ describe('aws template', () => {
     expect(open).toHaveLength(1)
     expect(open[0]).toContain('GET /health')
   })
+  it('signing_in_again_never_sends_an_email', () => {
+    expect(t).toMatch(/AllowedFirstAuthFactors: \[PASSWORD\]/)
+    expect(t + readFileSync('web/src/cognito.ts', 'utf8')).not.toMatch(/EMAIL_OTP|ALLOW_USER_AUTH\b/)
+  })
   it('no_bucket_is_public', () => {
     expect(t.match(/Type: AWS::S3::Bucket$/gm)).toHaveLength(2)
     expect(t.match(/RestrictPublicBuckets: true/g)).toHaveLength(2)

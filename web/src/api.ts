@@ -1,5 +1,5 @@
 import { API_URL } from './env'
-import { refresh, type Tokens } from './cognito'
+import { errorType, refresh, type Tokens } from './cognito'
 
 export type Role = 'participant' | 'reviewer' | 'volunteer' | 'admin'
 export type Session =
@@ -12,6 +12,13 @@ export const loadSession = (): Session | null => {
 }
 export const saveSession = (s: Session | null) => (s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY))
 
+/** The login is no longer valid: forget it and show the sign-in page. */
+function endSession() {
+  saveSession(null)
+  window.dispatchEvent(new Event('ssnhacks:signed-out'))
+  location.hash = '#/login'
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }
 }
@@ -21,7 +28,12 @@ async function authHeaders(): Promise<Record<string, string>> {
   if (!s) return {}
   if (s.mode === 'dev') return { 'x-dev-user': `${s.sub}|${s.email}|${s.roles.join(',')}` }
   if (s.tokens.expiresAt - Date.now() < 60_000) {
-    s = { ...s, tokens: await refresh(s.tokens) }
+    try { s = { ...s, tokens: await refresh(s.tokens) } } catch (e) {
+      // Expired or revoked. A dropped connection has no type and keeps the login.
+      if (errorType(e) !== 'NotAuthorizedException' && errorType(e) !== 'UserNotFoundException') throw e
+      endSession()
+      throw new ApiError(401, 'Your login expired. Sign in again.')
+    }
     saveSession(s)
   }
   return { authorization: `Bearer ${s.tokens.idToken}` }
@@ -34,8 +46,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
   if (res.status === 401) {
-    saveSession(null)
-    location.hash = '#/login'
+    endSession()
   }
   const type = res.headers.get('content-type') ?? ''
   const data = type.includes('json') ? await res.json() : await res.text()
