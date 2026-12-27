@@ -7,7 +7,7 @@ This is the reference list promised in the 27 Dec meeting. Paths, fields and rul
 | Part | Choice |
 |---|---|
 | API | TypeScript + Hono on AWS Lambda (Mumbai, ap-south-1), behind API Gateway HTTP API |
-| Login | Amazon Cognito: email one-time code (OTP). No passwords |
+| Login | Amazon Cognito: email and password. A code is emailed only for a new account or a reset |
 | Database | DynamoDB |
 | Files | Private S3. Uploads and downloads go through short-lived presigned URLs |
 | Email | Amazon SES |
@@ -19,7 +19,7 @@ This is the reference list promised in the 27 Dec meeting. Paths, fields and rul
 
 ```
 ROUND 1 (about 300 teams)
-  sign in (email OTP) -> create team -> submit:
+  sign in -> create team -> submit:
       problem statement + video link* + GitHub repo* + PPT (PDF)* + live URL (optional)
   reviewers score -> scores normalised (z-score per reviewer) -> top 30 picked -> accept/reject emails
 

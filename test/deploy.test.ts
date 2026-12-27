@@ -45,3 +45,10 @@ describe('bulk email', () => {
     expect(got).toHaveLength(24)
   })
 })
+
+describe('public repo', () => {
+  it('the_handover_doc_never_contains_logins', () => {
+    const doc = readFileSync('docs/handover.md', 'utf8')
+    expect(doc).not.toMatch(/simulator\.amazonses|\| Password \||\b[a-z2-9]{4}(-[a-z2-9]{4}){3}\b/)
+  })
+})
