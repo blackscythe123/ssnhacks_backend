@@ -8,6 +8,6 @@ dist/
 coverage/
 .local-files/
 .local-files-test/
-e2e/shots/
+web/e2e/shots/
 test-results/
 playwright-report/
