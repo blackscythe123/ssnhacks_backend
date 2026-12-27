@@ -1,0 +1,67 @@
+import { API_URL } from './env'
+import { refresh, type Tokens } from './cognito'
+
+export type Role = 'participant' | 'reviewer' | 'volunteer' | 'admin'
+export type Session =
+  | { mode: 'dev'; sub: string; email: string; roles: Role[] }
+  | { mode: 'cognito'; email: string; tokens: Tokens }
+
+const KEY = 'ssnhacks.session'
+export const loadSession = (): Session | null => {
+  try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') } catch { return null }
+}
+export const saveSession = (s: Session | null) => (s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY))
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message) }
+}
+
+async function authHeaders(): Promise<Record<string, string>> {
+  let s = loadSession()
+  if (!s) return {}
+  if (s.mode === 'dev') return { 'x-dev-user': `${s.sub}|${s.email}|${s.roles.join(',')}` }
+  if (s.tokens.expiresAt - Date.now() < 60_000) {
+    s = { ...s, tokens: await refresh(s.tokens) }
+    saveSession(s)
+  }
+  return { authorization: `Bearer ${s.tokens.idToken}` }
+}
+
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: { ...(await authHeaders()), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  if (res.status === 401) {
+    saveSession(null)
+    location.hash = '#/login'
+  }
+  const type = res.headers.get('content-type') ?? ''
+  const data = type.includes('json') ? await res.json() : await res.text()
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string })?.error ?? `Request failed (${res.status})`)
+  return data as T
+}
+
+/** Ask the API for an upload link, then send the PDF straight to storage. Returns the file key. */
+export async function uploadPdf(linkPath: string, file: File): Promise<string> {
+  if (file.type && file.type !== 'application/pdf') throw new ApiError(422, 'Choose a PDF file')
+  if (file.size > 10 * 1024 * 1024) throw new ApiError(422, 'The file must be 10 MB or less')
+  const link = await api<{ key: string; uploadUrl: string }>('POST', linkPath)
+  const res = await fetch(link.uploadUrl, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body: file })
+  if (!res.ok) throw new ApiError(res.status, 'Upload failed. Try again')
+  return link.key
+}
+
+// ---- shapes returned by the API ----
+export interface Member { name: string; email: string; phone: string; college: string; year: string }
+export interface Team { teamId: string; name: string; leaderEmail: string; members: Member[]; round1Result: 'pending' | 'selected' | 'not_selected'; round2: 'none' | 'held' | 'pending_verification' | 'confirmed' | 'rejected' | 'released'; round2Ps?: string; rejectionReason?: string; checkedInAt?: string }
+export interface Submission { problemStatementId: string; videoUrl: string; repoUrl: string; pptKey: string; deployedUrl?: string; updatedAt: string; pptUrl?: string }
+export interface ProblemStatement { psId: string; title: string; domain: string; brief: string; capacity: number; taken: number; slotsLeft?: number }
+export interface Me {
+  user: { sub: string; email: string; roles: Role[] }
+  team: Team | null
+  submission: Submission | null
+  hold: { holdId: string; psId: string; state: 'held' | 'pending' | 'confirmed'; expiresAt: number; paymentId?: string } | null
+  settings: { round1Open: boolean; round1Deadline: string | null; round2Open: boolean; holdMinutes: number; feeAmount: number | null; paymentLink: string; maxTeamSize: number }
+}

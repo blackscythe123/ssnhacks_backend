@@ -9,6 +9,7 @@ export default defineConfig({
     },
     fileParallelism: false,
     setupFiles: ['test/setup.ts'],
+    include: ['test/**/*.test.ts'],
     testTimeout: 20000,
   },
 })

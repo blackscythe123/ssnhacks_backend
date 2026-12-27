@@ -18,6 +18,10 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
+      - name: API typecheck, tests (on DynamoDB Local), build
+        run: pnpm typecheck && pnpm test && pnpm build
+      - name: Dashboard typecheck and build
+        run: pnpm --filter ssnhacks-dashboard build
+      - name: Whole event through the dashboard (Playwright)
+        working-directory: web
+        run: npx playwright install --with-deps chromium && npx playwright test

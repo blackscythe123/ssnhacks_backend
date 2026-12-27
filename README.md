@@ -22,10 +22,22 @@ Locally there is no API Gateway, so you sign in with a header (only when `STAGE=
 curl -H "x-dev-user: user-1|me@example.com|participant" localhost:3000/me
 ```
 
+## Dashboard
+
+The web dashboard for participants, reviewers, volunteers and organisers lives in [web/](web/).
+
+```bash
+pnpm --filter ssnhacks-dashboard dev   # http://localhost:5173, talks to the API on :3000
+```
+
+Without Cognito settings it shows a local sign-in picker (participant, reviewer, volunteer, admin). With `VITE_COGNITO_CLIENT_ID` set it uses emailed one-time codes.
+
 ## Checks
 
 ```bash
-pnpm typecheck && pnpm test && pnpm build
+pnpm typecheck && pnpm test && pnpm build     # API (tests need DynamoDB Local running)
+pnpm --filter ssnhacks-dashboard build          # dashboard
+cd web && npx playwright test                    # the whole event through the dashboard in Chromium
 ```
 
 CI runs the same three on every push and pull request.

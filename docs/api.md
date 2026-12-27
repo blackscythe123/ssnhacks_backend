@@ -1,4 +1,4 @@
-# SSN Hacks backend: API list (draft v1, 28 Dec 2026)
+# SSN Hacks backend: API list (v2, 28 Dec 2026, built and tested)
 
 This is the reference list promised in the 27 Dec meeting. Paths, fields and rules may change after review.
 
@@ -63,7 +63,9 @@ EVENT DAY
 ### Admin (leads)
 | Method | Path | What it does |
 |---|---|---|
-| POST / PATCH | `/admin/problem-statements` | Add or edit problem statements and round 2 slot counts |
+| PUT | `/admin/problem-statements` | Add or edit a problem statement and its round 2 slot count (cannot go below slots taken) |
+| GET | `/admin/reviewers` | Reviewers who have signed in at least once |
+| GET | `/admin/settings` | Current settings |
 | PUT | `/admin/settings` | Deadlines, round open/close, hold window in minutes, fee amount |
 | POST | `/admin/review/assign` | Spread submissions across reviewers. Each submission gets at least 2 reviewers so normalising works |
 | GET | `/admin/results` | Ranking by normalised score, with raw scores beside it |
@@ -99,6 +101,7 @@ EVENT DAY
 - **One payment ID, one team.** The payment ID is the key of its own record, written with `attribute_not_exists`, so a second team using the same ID fails.
 - **Receipt checks.** Uploads must be PDFs and are checked by their first bytes (`%PDF`), not the file name. The API extracts the PDF's text and looks for the payment ID and amount. A PDF with no text layer is flagged as a probable screenshot. Volunteers make the final call.
 - **Deadlines** are checked on the server, not just hidden in the UI.
+- **Scores freeze** once round 2 slot booking opens.
 - **Rate limits.** Per-user limits on the hold and confirm endpoints, plus API Gateway throttling.
 - **Private files.** Files are never public. Download links last 5 minutes.
 - **Signed QR tickets.** Each ticket is a signed token (HMAC), so it can't be forged by editing it.
@@ -106,7 +109,7 @@ EVENT DAY
 ## Open questions
 
 1. **Razorpay receipt.** Do participants actually get a PDF receipt from the college Razorpay link? Simiyon's recent payments came with no attachment. If there's no PDF, we need another proof, such as a UTR/payment ID plus the college's payment export.
-2. **Hold window.** 2-3 minutes is tight for paying, waiting for the receipt and uploading it. Proposal: the hold covers payment plus entering the payment ID (about 10 min), and the receipt upload is allowed up to 30 min later.
+2. **Hold window.** Built as one setting (default 10 minutes) covering payment, payment ID and receipt upload. 2-3 minutes is tight for paying, waiting for the receipt email and uploading it; admins can change it in Settings.
 3. **Round 1 slots.** Is there a cap per problem statement in round 1, or only in round 2?
 4. **Top 30 spread.** Confirmed in the meeting that the top 30 can be skewed toward one problem statement. Does round 2 slot capacity override that?
 5. **Ticket scope.** One ticket per team or one per member? Food and other scans are not needed (meeting).
