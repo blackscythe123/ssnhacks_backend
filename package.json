@@ -8,10 +8,13 @@
     "test": "vitest run",
     "build": "esbuild src/lambda.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/lambda.mjs --external:@aws-sdk/*",
     "db:up": "docker compose up -d dynamodb",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "load": "node k6/run.mjs",
+    "deploy": "node infra/deploy.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1197.0",
+    "@aws-sdk/client-lambda": "^3.1197.0",
     "@aws-sdk/client-s3": "^3.1197.0",
     "@aws-sdk/client-sesv2": "^3.1197.0",
     "@aws-sdk/lib-dynamodb": "^3.1197.0",

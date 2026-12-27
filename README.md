@@ -41,3 +41,17 @@ cd web && npx playwright test                    # the whole event through the d
 ```
 
 CI runs the same three on every push and pull request.
+
+## Load test
+
+`pnpm load` runs the whole event at real size with k6 against a fresh local table: 300 teams, 12 reviewers, 30 teams rushing for slots. Any unexpected response fails it. Needs k6 on the PATH (or `K6_BIN`) and DynamoDB Local.
+
+## Deploy
+
+```bash
+AWS_PROFILE=... pnpm run deploy                             # API, login, storage and dashboard
+AWS_PROFILE=... EMAIL_FROM=team@example.org EMAIL_IDENTITY=example.org pnpm run deploy   # with email on
+AWS_PROFILE=... node web/e2e/live-smoke.mjs                 # walks the live system; only runs while it has no data
+```
+
+Verify the sender (an address or a domain) in SES before setting `EMAIL_FROM`. Keep passing it on later deploys. Until it is set, no email is sent and nobody can sign in with an emailed code. Give staff their role by adding them to the `reviewer`, `volunteer` or `admin` group in the Cognito user pool.

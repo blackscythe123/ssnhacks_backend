@@ -19,7 +19,11 @@ export interface Storage {
 export const safeKey = (k: string) => /^(ppt|receipts)\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.pdf$/.test(k)
 
 class S3Storage implements Storage {
-  private s3 = new S3Client({ region: config.region })
+  private s3 = new S3Client({
+    region: config.region,
+    // The default would sign a checksum of an empty body into upload links and break browser uploads.
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+  })
   uploadUrl(key: string) {
     return getSignedUrl(this.s3, new PutObjectCommand({ Bucket: config.bucketName, Key: key, ContentType: 'application/pdf' }), { expiresIn: LINK_SECONDS })
   }

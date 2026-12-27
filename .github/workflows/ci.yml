@@ -25,3 +25,21 @@ jobs:
       - name: Whole event through the dashboard (Playwright)
         working-directory: web
         run: npx playwright install --with-deps chromium && npx playwright test
+  load:
+    runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ["8000:8000"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Full event at real size (k6, 300 teams)
+        run: |
+          curl -fsSL https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz | tar xz
+          K6_BIN=$PWD/k6-v2.4.0-linux-amd64/k6 pnpm load

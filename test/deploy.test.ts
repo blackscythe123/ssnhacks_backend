@@ -1,0 +1,35 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { deliverEmails } from '../src/lib/email.js'
+
+const t = readFileSync('infra/template.yaml', 'utf8')
+describe('aws template', () => {
+  it('every_named_resource_starts_with_ssnhacks_so_the_shared_account_stays_safe', () => {
+    const names = [...t.matchAll(/^\s+(?:TableName|BucketName|FunctionName|RoleName|UserPoolName|ClientName|Name|LogGroupName): (.+)$/gm)].map((m) => m[1]!)
+    expect(names.length).toBeGreaterThan(8)
+    for (const n of names) expect(n).toMatch(/ssnhacks|^!Ref ApiFunction$/)
+  })
+  it('the_deployed_api_never_enables_the_local_login_bypass', () => {
+    expect(t).toMatch(/STAGE: prod/)
+    expect(t).not.toMatch(/DEV_AUTH/)
+  })
+  it('every_route_except_health_needs_a_login', () => {
+    const open = t.split('\n').filter((l) => l.includes('RouteKey:') && !l.includes('AuthorizationType: JWT'))
+    expect(open).toHaveLength(1)
+    expect(open[0]).toContain('GET /health')
+  })
+  it('no_bucket_is_public', () => {
+    expect(t.match(/Type: AWS::S3::Bucket$/gm)).toHaveLength(2)
+    expect(t.match(/RestrictPublicBuckets: true/g)).toHaveLength(2)
+  })
+})
+
+describe('bulk email', () => {
+  it('one_bad_address_does_not_stop_the_rest', async () => {
+    const got: string[] = []
+    const list = Array.from({ length: 25 }, (_, i) => ({ to: `t${i}`, subject: 's', text: 'x' }))
+    const r = await deliverEmails(list, async (e) => { if (e.to === 't3') throw new Error('bounced'); got.push(e.to) }, 0)
+    expect(r).toEqual({ sent: 24, failed: 1 })
+    expect(got).toHaveLength(24)
+  })
+})

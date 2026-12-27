@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { config } from '../config.js'
 import { requireRole, type AppEnv } from '../lib/auth.js'
 import { ddb, key } from '../lib/db.js'
-import { sendEmail } from '../lib/email.js'
+import { queueEmails, type Email } from '../lib/email.js'
 import { body, fail } from '../lib/http.js'
 import { assignReviewers, normalize } from '../lib/normalize.js'
 import {
@@ -169,17 +169,19 @@ admin.post('/results/select', async (c) => {
   const top = new Set(ranked.slice(0, count).map((r) => r.teamId))
   const scored = new Set(ranked.map((r) => r.teamId))
   let selected = 0
+  const emails: Email[] = []
   for (const t of teams) {
     if (!scored.has(t.teamId)) continue
     const result = top.has(t.teamId) ? 'selected' : 'not_selected'
     if (result === 'selected') selected++
     await ddb.send(new UpdateCommand({ TableName: config.tableName, Key: key.team(t.teamId), UpdateExpression: 'SET round1Result = :r', ExpressionAttributeValues: { ':r': result } }))
     if (notify) {
-      await sendEmail(result === 'selected'
+      emails.push(result === 'selected'
         ? { to: t.leaderEmail, subject: 'SSN Hacks: you are through to round 2', text: `Congratulations, ${t.name}! Sign in to the dashboard to pick your problem statement and pay the fee.` }
         : { to: t.leaderEmail, subject: 'SSN Hacks: round 1 result', text: `Thank you for taking part, ${t.name}. Your team was not selected for round 2 this time.` })
     }
   }
+  await queueEmails(emails)
   return c.json({ selected, notSelected: scored.size - selected })
 })
 
@@ -215,7 +217,7 @@ verify.post('/:teamId/approve', async (c) => {
   const teamId = c.req.param('teamId')
   await approvePayment(teamId)
   const team = await get<Team>(key.team(teamId))
-  if (team) await sendEmail({ to: team.leaderEmail, subject: 'SSN Hacks: payment verified, your ticket is ready', text: `Hi ${team.name}, your payment is verified and your slot is confirmed. Open the dashboard to see your QR ticket for check-in.` })
+  if (team) await queueEmails([{ to: team.leaderEmail, subject: 'SSN Hacks: payment verified, your ticket is ready', text: `Hi ${team.name}, your payment is verified and your slot is confirmed. Open the dashboard to see your QR ticket for check-in.` }])
   return c.json({ ok: true })
 })
 
@@ -226,7 +228,7 @@ verify.post('/:teamId/reject', async (c) => {
   if (!hold) fail(404, 'Not found')
   await rejectPayment(teamId, hold!, reason)
   const team = await get<Team>(key.team(teamId))
-  if (team) await sendEmail({ to: team.leaderEmail, subject: 'SSN Hacks: payment could not be verified', text: `Hi ${team.name}, we could not verify your payment: ${reason}. Your slot was released; you can pick a problem statement and submit again.` })
+  if (team) await queueEmails([{ to: team.leaderEmail, subject: 'SSN Hacks: payment could not be verified', text: `Hi ${team.name}, we could not verify your payment: ${reason}. Your slot was released; you can pick a problem statement and submit again.` }])
   return c.json({ ok: true })
 })
 

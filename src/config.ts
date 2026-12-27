@@ -21,6 +21,5 @@ export function assertConfig() {
   if (config.stage !== 'local') {
     if (config.signingSecret.length < 32) throw new Error('SIGNING_SECRET must be at least 32 characters')
     if (!config.bucketName) throw new Error('BUCKET_NAME is required')
-    if (!config.emailFrom) throw new Error('EMAIL_FROM is required')
   }
 }
