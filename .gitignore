@@ -5,3 +5,5 @@ dist/
 !.env.example
 *.log
 coverage/
+.local-files/
+.local-files-test/

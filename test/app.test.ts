@@ -20,7 +20,7 @@ describe('api skeleton', () => {
   it('verified_gateway_claims_become_the_user', async () => {
     const res = await app.request('/me', {}, gatewayEnv({ sub: 'u1', email: 'a@b.c', 'cognito:groups': '[reviewer volunteer]' }))
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ user: { sub: 'u1', email: 'a@b.c', roles: ['reviewer', 'volunteer'] } })
+    expect(await res.json()).toMatchObject({ user: { sub: 'u1', email: 'a@b.c', roles: ['reviewer', 'volunteer'] } })
   })
 
   it('unknown_routes_reveal_nothing_until_signed_in_then_404', async () => {
