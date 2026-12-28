@@ -104,3 +104,32 @@ test('booking_cannot_open_without_a_fee_and_payment_link', async ({ page }) => {
   await expect(page.getByText('Set the fee and the payment link first.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open slot booking' })).toBeDisabled()
 })
+
+test('when_the_timer_ends_a_team_can_still_send_a_receipt_but_is_not_sent_to_pay', async ({ page }) => {
+  const now = Date.now()
+  const hold = { holdId: 'h', psId: 'P1', state: 'held', expiresAt: now - 60_000, closesAt: now + 240_000 }
+  const { me } = await open(page, 'participant', '/round2', (c) => c === 'GET /me' ? { ...me({ ...TEAM, round2: 'held' }, { round2Open: true }), hold } : [])
+  await expect(page.getByRole('heading', { name: 'Time to pay is over' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Confirm payment' })).toBeEnabled()
+  await expect(page.getByRole('link', { name: 'Open the payment page' })).toHaveCount(0)
+})
+
+test('a_team_that_already_paid_sends_its_receipt_without_the_pay_step_even_after_booking_closes', async ({ page }) => {
+  let sent = false
+  const { me, calls } = await open(page, 'participant', '/round2', (c) => {
+    if (c === 'GET /me') return me({ ...TEAM, round2: sent ? 'pending_verification' : 'released' }, { round2Open: false })
+    if (c === 'POST /round2/receipt-upload-url') return { key: 'receipts/s/x.pdf', uploadUrl: 'http://localhost:3001/put' }
+    if (c === 'POST /round2/late') sent = true
+    return c.startsWith('GET') ? [{ psId: 'P1', title: 'Clinic queue', domain: 'AI', brief: '', capacity: 1, taken: 0, slotsLeft: 1 }] : { ok: true }
+  })
+  await expect(page.getByLabel('Clinic queue')).toBeDisabled()
+  await expect(page.getByText('Slot booking is closed.')).toBeVisible()
+  await page.getByLabel('I have already paid').check()
+  await page.getByLabel('Clinic queue').check()
+  await page.getByLabel('Payment ID').fill('pay_LATE123')
+  await page.getByLabel('Receipt (PDF)').setInputFiles('e2e/fixtures/receipt.pdf')
+  await page.screenshot({ path: 'e2e/shots/06-late-payment.png', fullPage: true })
+  await page.getByRole('button', { name: 'Send payment for this slot' }).click()
+  await expect(page.getByText('A volunteer is checking payment')).toBeVisible()
+  expect(calls).not.toContain('POST /round2/hold')
+})

@@ -11,7 +11,7 @@ import {
   DEFAULT_SETTINGS, get, getSettings, put, scanType,
   type Hold, type ProblemStatement, type Review, type Settings, type Submission, type Team,
 } from '../lib/model.js'
-import { approvePayment, rejectPayment, releaseExpiredHolds } from '../lib/round2.js'
+import { approvePayment, rejectPayment, releaseExpiredHolds, requestReceipt } from '../lib/round2.js'
 import { verifyToken } from '../lib/sign.js'
 import { storage } from '../lib/storage.js'
 
@@ -197,7 +197,7 @@ verify.get('/queue', async (c) => {
   const status = c.req.query('status') ?? 'pending'
   return c.json(holds.filter((h) => status === 'all' || h.state === status)
     .sort((a, b) => (a.submittedAt ?? a.createdAt).localeCompare(b.submittedAt ?? b.createdAt))
-    .map((h) => ({ teamId: h.teamId, teamName: teamOf.get(h.teamId)?.name ?? '?', problemStatement: psOf.get(h.psId) ?? h.psId, state: h.state, paymentId: h.paymentId ?? null, submittedAt: h.submittedAt ?? null, flags: h.flags ?? null })))
+    .map((h) => ({ teamId: h.teamId, teamName: teamOf.get(h.teamId)?.name ?? '?', problemStatement: psOf.get(h.psId) ?? h.psId, state: h.state, paymentId: h.paymentId ?? null, submittedAt: h.submittedAt ?? null, flags: h.flags ?? null, late: !!h.late, receiptRequest: h.receiptRequest ?? null })))
 })
 
 verify.get('/:teamId', async (c) => {
@@ -208,6 +208,7 @@ verify.get('/:teamId', async (c) => {
   return c.json({
     teamId, teamName: team!.name, leaderEmail: team!.leaderEmail, members: team!.members, problemStatement: ps?.title ?? hold!.psId,
     state: hold!.state, paymentId: hold!.paymentId ?? null, submittedAt: hold!.submittedAt ?? null, flags: hold!.flags ?? null,
+    late: !!hold!.late, receiptRequest: hold!.receiptRequest ?? null,
     receiptText: hold!.receiptText ?? '', receiptUrl: hold!.receiptKey ? await storage.downloadUrl(hold!.receiptKey) : null,
     feeAmount: (await getSettings()).feeAmount,
   })
@@ -221,6 +222,15 @@ verify.post('/:teamId/approve', async (c) => {
   return c.json({ ok: true })
 })
 
+verify.post('/:teamId/request-receipt', async (c) => {
+  const teamId = c.req.param('teamId')
+  const { reason } = await body(c.req, z.object({ reason: z.string().trim().min(3).max(500) }))
+  await requestReceipt(teamId, reason)
+  const team = await get<Team>(key.team(teamId))
+  if (team) await queueEmails([{ to: team.leaderEmail, subject: 'SSN Hacks: please send a new receipt', text: `Hi ${team.name}, we need a new receipt for your payment: ${reason}. Your slot is safe and you do not need to pay again. Open Round 2 on the dashboard and upload the new PDF.` }])
+  return c.json({ ok: true })
+})
+
 verify.post('/:teamId/reject', async (c) => {
   const teamId = c.req.param('teamId')
   const { reason } = await body(c.req, z.object({ reason: z.string().trim().min(3).max(500) }))
@@ -228,7 +238,7 @@ verify.post('/:teamId/reject', async (c) => {
   if (!hold) fail(404, 'Not found')
   await rejectPayment(teamId, hold!, reason)
   const team = await get<Team>(key.team(teamId))
-  if (team) await queueEmails([{ to: team.leaderEmail, subject: 'SSN Hacks: payment could not be verified', text: `Hi ${team.name}, we could not verify your payment: ${reason}. Your slot was released; you can pick a problem statement and submit again.` }])
+  if (team) await queueEmails([{ to: team.leaderEmail, subject: 'SSN Hacks: payment could not be verified', text: `Hi ${team.name}, we could not verify your payment: ${reason}. Your slot was released. If you have already paid, do not pay again: open Round 2 on the dashboard, tick "I have already paid" and send your payment ID and receipt.` }])
   return c.json({ ok: true })
 })
 

@@ -155,6 +155,7 @@ export const fmtDate = (iso: string | null | undefined) =>
 const STATUS: Record<string, [string, Kind | '']> = {
   pending: ['Waiting for results', 'wait'], selected: ['Selected', 'good'], not_selected: ['Not selected', 'bad'],
   none: ['No slot yet', ''], held: ['Slot held', 'wait'], pending_verification: ['Payment being checked', 'wait'],
+  receipt_needed: ['New receipt needed', 'wait'],
   confirmed: ['Confirmed', 'good'], rejected: ['Payment rejected', 'bad'], released: ['Slot released', ''],
 }
 export const Tag = ({ kind, children }: { kind?: Kind | ''; children: ReactNode }) => <Badge color={kind ? COLOR[kind] : 'gray'}>{children}</Badge>

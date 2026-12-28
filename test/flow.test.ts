@@ -4,7 +4,7 @@ import { DeleteTableCommand } from '@aws-sdk/client-dynamodb'
 import { config } from '../src/config.js'
 import { ddb, key } from '../src/lib/db.js'
 import { localOutbox } from '../src/lib/email.js'
-import { get, put, type Team } from '../src/lib/model.js'
+import { get, put, type Hold, type Team } from '../src/lib/model.js'
 import { placeHold, releaseExpiredHolds } from '../src/lib/round2.js'
 import { signToken } from '../src/lib/sign.js'
 import { as, call, makePdf, member, upload } from './helpers.js'
@@ -144,7 +144,7 @@ describe('round 2', () => {
     const hold = await call(P.charlie, 'POST', '/round2/hold', { problemStatementId: 'PS-2' })
     expect(hold.status).toBe(201)
     const before = (await get<{ taken: number }>(key.ps('PS-2')))!.taken
-    expect(await releaseExpiredHolds(Date.now() + 11 * 60_000)).toBeGreaterThanOrEqual(1)
+    expect(await releaseExpiredHolds(Date.now() + 16 * 60_000)).toBeGreaterThanOrEqual(1)
     expect((await get<{ taken: number }>(key.ps('PS-2')))!.taken).toBe(before - 1)
     expect((await get<Team>(key.team('charlie')))?.round2).toBe('released')
     // Every hold older than the window goes: alpha's and the racer's too.
@@ -216,6 +216,88 @@ describe('round 2', () => {
     expect(first.json).toMatchObject({ ok: true, already: false, teamName: 'Team charlie' })
     const second = await call(VOL, 'POST', '/checkin', { qrToken: ticket.json.token })
     expect(second.json.already).toBe(true)
+  })
+
+  const taken = async (ps: string) => (await get<{ taken: number }>(key.ps(ps)))!.taken
+  const round2 = async (t: string) => (await get<Team>(key.team(t)))?.round2
+  const expire = async (t: string, minutesAgo: number) => put(key.hold(t), 'hold', { ...(await get<Hold>(key.hold(t)))!, expiresAt: Date.now() - minutesAgo * 60_000 })
+  const paid = (id: string) => makePdf(`Razorpay receipt Payment ID ${id} Amount Rs 500.00`)
+
+  it('a_team_that_paid_can_send_its_receipt_for_5_minutes_after_the_timer', async () => {
+    const holdId = (await call(P.alpha, 'POST', '/round2/hold', { problemStatementId: 'PS-1' })).json.holdId
+    await expire('alpha', 4)
+    expect(await releaseExpiredHolds()).toBe(0)
+    const hold = (await call(P.alpha, 'GET', '/me')).json.hold
+    expect(hold.closesAt - hold.expiresAt).toBe(5 * 60_000)
+    const k = await uploadReceipt(P.alpha, paid('pay_ALPHA1'))
+    expect((await call(P.alpha, 'POST', '/round2/confirm', { holdId, paymentId: 'pay_ALPHA1', receiptKey: k })).status).toBe(200)
+    expect(await round2('alpha')).toBe('pending_verification')
+  })
+
+  it('asking_for_a_new_receipt_keeps_the_slot_and_the_payment_id', async () => {
+    const before = await taken('PS-1')
+    expect((await call(P.alpha, 'POST', '/verify/alpha/request-receipt', { reason: 'cannot read it' })).status).toBe(403)
+    expect((await call(VOL, 'POST', '/verify/alpha/request-receipt', { reason: 'The receipt cannot be read' })).status).toBe(200)
+    expect(localOutbox.at(-1)).toMatchObject({ to: 'alpha@test.dev', subject: expect.stringContaining('new receipt') })
+    expect(await releaseExpiredHolds(Date.now() + 24 * 3600_000)).toBe(0)
+    expect(await taken('PS-1')).toBe(before)
+    expect(await round2('alpha')).toBe('receipt_needed')
+    expect(await get(key.payment('pay_alpha1'))).toBeDefined()
+    expect((await call(P.alpha, 'GET', '/me')).json.hold).toMatchObject({ state: 'receipt_needed', receiptRequest: 'The receipt cannot be read', paymentId: 'pay_ALPHA1' })
+    expect((await call(VOL, 'GET', '/verify/queue')).json).toEqual([])
+    expect((await call(VOL, 'GET', '/verify/queue?status=receipt_needed')).json).toHaveLength(1)
+    expect((await call(VOL, 'POST', '/verify/alpha/approve')).status).toBe(409)
+    expect((await call(P.alpha, 'DELETE', '/round2/hold')).status).toBe(409)
+  })
+
+  it('a_new_receipt_goes_back_to_the_volunteers_and_can_correct_the_payment_id', async () => {
+    const k = await uploadReceipt(P.alpha, paid('pay_ALPHA2'))
+    expect((await call(P.alpha, 'POST', '/round2/receipt', { paymentId: 'pay_CHARLIE999', receiptKey: k })).json.error).toMatch(/already been used/)
+    expect((await call(P.alpha, 'POST', '/round2/receipt', { paymentId: 'pay_ALPHA2', receiptKey: k })).status).toBe(200)
+    expect(await get(key.payment('pay_alpha1'))).toBeUndefined()
+    expect(await get(key.payment('pay_alpha2'))).toBeDefined()
+    expect((await call(VOL, 'GET', '/verify/alpha')).json).toMatchObject({ state: 'pending', paymentId: 'pay_ALPHA2', receiptRequest: null, flags: { noText: false, paymentIdNotFound: false, amountNotFound: false } })
+    // and once more with the same payment ID
+    await call(VOL, 'POST', '/verify/alpha/request-receipt', { reason: 'Wrong page' })
+    expect((await call(P.alpha, 'POST', '/round2/receipt', { paymentId: 'pay_alpha2', receiptKey: k })).status).toBe(200)
+    expect((await call(P.alpha, 'POST', '/round2/receipt', { paymentId: 'pay_alpha2', receiptKey: k })).status).toBe(409)
+  })
+
+  it('a_team_that_never_sends_a_new_receipt_can_be_rejected', async () => {
+    const before = await taken('PS-1')
+    await call(VOL, 'POST', '/verify/alpha/request-receipt', { reason: 'Wrong page' })
+    expect((await call(VOL, 'POST', '/verify/alpha/reject', { reason: 'No receipt came' })).status).toBe(200)
+    expect(await taken('PS-1')).toBe(before - 1)
+    expect(await get(key.payment('pay_alpha2'))).toBeUndefined()
+  })
+
+  it('a_team_that_paid_but_lost_its_slot_gets_one_without_paying_again', async () => {
+    await call(P.alpha, 'POST', '/round2/hold', { problemStatementId: 'PS-1' })
+    expect((await call(P.alpha, 'POST', '/round2/late', { problemStatementId: 'PS-1', paymentId: 'pay_ALPHA3', receiptKey: 'receipts/alpha/x.pdf' })).status).toBe(422)
+    await expire('alpha', 6)
+    expect(await releaseExpiredHolds()).toBe(1)
+    const k = await uploadReceipt(P.alpha, paid('pay_ALPHA3'))
+    const late = (ps: string, id = 'pay_ALPHA3') => call(P.alpha, 'POST', '/round2/late', { problemStatementId: ps, paymentId: id, receiptKey: k })
+    // someone else took the last PS-1 slot meanwhile: never oversold
+    await placeHold('racer1', 'PS-1', 10)
+    expect((await late('PS-1')).json.error).toMatch(/No slots left/)
+    expect(await taken('PS-1')).toBe(1)
+    expect((await late('PS-2', 'pay_CHARLIE999')).json.error).toMatch(/already been used/)
+    // a paid team is let in even after booking closes
+    await call(ADMIN, 'PUT', '/admin/settings', { round2Open: false })
+    const before = await taken('PS-2')
+    expect((await late('PS-2')).status).toBe(200)
+    await call(ADMIN, 'PUT', '/admin/settings', { round2Open: true })
+    expect(await taken('PS-2')).toBe(before + 1)
+    expect((await late('PS-2')).status).toBe(409)
+    expect(await taken('PS-2')).toBe(before + 1)
+    expect((await call(VOL, 'GET', '/verify/alpha')).json).toMatchObject({ state: 'pending', late: true, paymentId: 'pay_ALPHA3' })
+    expect((await call(VOL, 'POST', '/verify/alpha/approve')).status).toBe(200)
+  })
+
+  it('the_late_route_is_only_for_teams_that_had_a_slot', async () => {
+    expect((await call(as('racer5'), 'POST', '/round2/receipt-upload-url')).status).toBe(409)
+    expect((await call(P.bravo, 'POST', '/round2/late', { problemStatementId: 'PS-2', paymentId: 'pay_BRAVO1', receiptKey: 'receipts/bravo/x.pdf' })).status).toBe(403)
   })
 
   it('forged_or_edited_tickets_are_refused', async () => {

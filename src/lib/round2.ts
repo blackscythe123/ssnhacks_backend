@@ -8,6 +8,22 @@ type Items = NonNullable<TransactWriteCommandInput['TransactItems']>
 const T = () => config.tableName
 const tx = (items: Items) => ddb.send(new TransactWriteCommand({ TransactItems: items }))
 
+/** After the timer ends the slot stays theirs this long, so a team that has paid can still send its receipt. */
+export const RECEIPT_GRACE_MS = 5 * 60_000
+
+const psTake = (psId: string): Items[number] => ({
+  Update: {
+    TableName: T(), Key: key.ps(psId),
+    UpdateExpression: 'SET taken = taken + :one', ConditionExpression: 'attribute_exists(PK) AND taken < #cap', ExpressionAttributeNames: { '#cap': 'capacity' },
+    ExpressionAttributeValues: { ':one': 1 },
+  },
+})
+const putPayment = (teamId: string, paymentId: string, now: number): Items[number] => ({
+  Put: {
+    TableName: T(), Item: { ...key.payment(normalPaymentId(paymentId)), type: 'payment', teamId, paymentId, at: new Date(now).toISOString() },
+    ConditionExpression: 'attribute_not_exists(PK)',
+  },
+})
 const psDecrement = (psId: string): Items[number] => ({
   Update: {
     TableName: T(), Key: key.ps(psId),
@@ -37,13 +53,7 @@ export async function placeHold(teamId: string, psId: string, minutes: number, n
   const hold: Hold = { teamId, holdId: randomId(), psId, state: 'held', expiresAt: now + minutes * 60_000, createdAt: new Date(now).toISOString() }
   try {
     await tx([
-      {
-        Update: {
-          TableName: T(), Key: key.ps(psId),
-          UpdateExpression: 'SET taken = taken + :one', ConditionExpression: 'attribute_exists(PK) AND taken < #cap', ExpressionAttributeNames: { '#cap': 'capacity' },
-          ExpressionAttributeValues: { ':one': 1 },
-        },
-      },
+      psTake(psId),
       { Put: { TableName: T(), Item: { ...key.hold(teamId), type: 'hold', ...hold }, ConditionExpression: 'attribute_not_exists(PK)' } },
       {
         Update: {
@@ -84,7 +94,8 @@ export async function cancelHold(teamId: string, hold: Hold) {
 }
 
 /** Frees slots whose hold ran out without a confirmed payment. Safe to run any time, from many places at once. */
-export async function releaseExpiredHolds(now = Date.now()) {
+export async function releaseExpiredHolds(at = Date.now()) {
+  const now = at - RECEIPT_GRACE_MS
   const expired = await scanType<Hold>('hold', {
     FilterExpression: '#state = :held AND expiresAt < :now',
     ExpressionAttributeNames: { '#state': 'state' },
@@ -115,9 +126,12 @@ export async function releaseExpiredHolds(now = Date.now()) {
 
 export const normalPaymentId = (id: string) => id.replace(/\s+/g, '').toLowerCase()
 
+type Receipt = { text: string; flags: ReceiptFlagsLike }
+const USED = 'This payment ID has already been used by another team'
+
 export async function confirmPayment(
   teamId: string, holdId: string, paymentId: string, receiptKey: string,
-  receipt: { text: string; flags: ReceiptFlagsLike }, now = Date.now(),
+  receipt: Receipt, now = Date.now(),
 ) {
   try {
     await tx([
@@ -128,23 +142,96 @@ export async function confirmPayment(
           ConditionExpression: 'holdId = :id AND #state = :held AND expiresAt >= :now',
           ExpressionAttributeNames: { '#state': 'state' },
           ExpressionAttributeValues: {
-            ':pending': 'pending', ':held': 'held', ':id': holdId, ':now': now, ':pid': paymentId, ':rk': receiptKey,
+            ':pending': 'pending', ':held': 'held', ':id': holdId, ':now': now - RECEIPT_GRACE_MS, ':pid': paymentId, ':rk': receiptKey,
             ':txt': receipt.text.slice(0, 4000), ':f': receipt.flags, ':at': new Date(now).toISOString(),
           },
         },
       },
-      {
-        Put: {
-          TableName: T(), Item: { ...key.payment(normalPaymentId(paymentId)), type: 'payment', teamId, paymentId, at: new Date(now).toISOString() },
-          ConditionExpression: 'attribute_not_exists(PK)',
-        },
-      },
+      putPayment(teamId, paymentId, now),
       setTeamRound2(teamId, 'pending_verification'),
     ])
   } catch (e) {
     if (!isCancelled(e)) throw e
-    if (failedIndex(e) === 1) fail(409, 'This payment ID has already been used by another team')
-    fail(410, 'Your hold has expired. Pick a problem statement again')
+    if (failedIndex(e) === 1) fail(409, USED)
+    fail(410, 'Your slot was released. If you have paid, do not pay again: reload this page and tick "I have already paid"')
+  }
+}
+
+/**
+ * A team that paid but lost its slot (time ran out, or a rejected receipt) goes straight to the volunteers.
+ * It takes a free slot in the same step, so a problem statement is never oversold.
+ */
+export async function placeLatePayment(teamId: string, psId: string, paymentId: string, receiptKey: string, receipt: Receipt, now = Date.now()) {
+  await releaseExpiredHolds(now)
+  const at = new Date(now).toISOString()
+  const hold: Hold = {
+    teamId, holdId: randomId(), psId, state: 'pending', expiresAt: now, createdAt: at, submittedAt: at, late: true,
+    paymentId, receiptKey, receiptText: receipt.text.slice(0, 4000), flags: receipt.flags,
+  }
+  try {
+    await tx([
+      psTake(psId),
+      { Put: { TableName: T(), Item: { ...key.hold(teamId), type: 'hold', ...hold }, ConditionExpression: 'attribute_not_exists(PK)' } },
+      putPayment(teamId, paymentId, now),
+      {
+        Update: {
+          TableName: T(), Key: key.team(teamId),
+          UpdateExpression: 'SET round2 = :pend, round2Ps = :ps REMOVE rejectionReason',
+          ConditionExpression: 'round1Result = :sel AND round2 IN (:rej, :rel)',
+          ExpressionAttributeValues: { ':pend': 'pending_verification', ':ps': psId, ':sel': 'selected', ':rej': 'rejected', ':rel': 'released' },
+        },
+      },
+    ])
+  } catch (e) {
+    if (!isCancelled(e)) throw e
+    const i = failedIndex(e)
+    if (i === 0) fail(409, 'No slots left for this problem statement. Pick another one, or contact the organisers')
+    if (i === 1) fail(409, 'You already have a slot')
+    if (i === 2) fail(409, USED)
+    fail(403, 'This is only for teams that had a slot and lost it')
+  }
+}
+
+/** The slot and the payment ID stay with the team while it finds a better receipt. */
+export async function requestReceipt(teamId: string, reason: string) {
+  try {
+    await tx([
+      {
+        Update: {
+          TableName: T(), Key: key.hold(teamId), UpdateExpression: 'SET #state = :n, receiptRequest = :r',
+          ConditionExpression: '#state = :p', ExpressionAttributeNames: { '#state': 'state' },
+          ExpressionAttributeValues: { ':n': 'receipt_needed', ':r': reason, ':p': 'pending' },
+        },
+      },
+      setTeamRound2(teamId, 'receipt_needed'),
+    ])
+  } catch (e) {
+    if (isCancelled(e)) fail(409, 'This team is not waiting for verification')
+    throw e
+  }
+}
+
+export async function replaceReceipt(teamId: string, hold: Hold, paymentId: string, receiptKey: string, receipt: Receipt, now = Date.now()) {
+  const old = normalPaymentId(hold.paymentId ?? '')
+  const items: Items = [
+    {
+      Update: {
+        TableName: T(), Key: key.hold(teamId),
+        UpdateExpression: 'SET #state = :p, paymentId = :pid, receiptKey = :rk, receiptText = :txt, flags = :f, submittedAt = :at REMOVE receiptRequest',
+        ConditionExpression: 'holdId = :id AND #state = :n AND paymentId = :old', ExpressionAttributeNames: { '#state': 'state' },
+        ExpressionAttributeValues: {
+          ':p': 'pending', ':n': 'receipt_needed', ':id': hold.holdId, ':old': hold.paymentId, ':pid': paymentId, ':rk': receiptKey,
+          ':txt': receipt.text.slice(0, 4000), ':f': receipt.flags, ':at': new Date(now).toISOString(),
+        },
+      },
+    },
+    setTeamRound2(teamId, 'pending_verification'),
+  ]
+  if (normalPaymentId(paymentId) !== old) items.push(putPayment(teamId, paymentId, now), { Delete: { TableName: T(), Key: key.payment(old) } })
+  try { await tx(items) } catch (e) {
+    if (!isCancelled(e)) throw e
+    if (failedIndex(e) === 2) fail(409, USED)
+    fail(409, 'No new receipt is needed right now')
   }
 }
 
@@ -171,8 +258,8 @@ export async function rejectPayment(teamId: string, hold: Hold, reason: string) 
     await tx([
       {
         Delete: {
-          TableName: T(), Key: key.hold(teamId), ConditionExpression: '#state = :p AND holdId = :id',
-          ExpressionAttributeNames: { '#state': 'state' }, ExpressionAttributeValues: { ':p': 'pending', ':id': hold.holdId },
+          TableName: T(), Key: key.hold(teamId), ConditionExpression: '#state IN (:p, :n) AND holdId = :id',
+          ExpressionAttributeNames: { '#state': 'state' }, ExpressionAttributeValues: { ':p': 'pending', ':n': 'receipt_needed', ':id': hold.holdId },
         },
       },
       psDecrement(hold.psId),

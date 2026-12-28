@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
-import { Anchor, Button, Group, NativeSelect, Progress, Stack, Text, TextInput } from '@mantine/core'
+import { Anchor, Button, Checkbox, Group, NativeSelect, Progress, Stack, Text, TextInput } from '@mantine/core'
 import { IconArrowRight, IconPlus, IconPrinter, IconRefresh } from '@tabler/icons-react'
 import { api, uploadPdf, type Me, type Member, type ProblemStatement } from '../api'
 import { useUnsaved } from '../router'
@@ -10,19 +10,19 @@ import { Choice, Confirm, ErrorNote, FileField, LinkButton, Loading, Note, OpenP
 type StepState = 'done' | 'now' | 'stop' | ''
 function steps(me: Me): { label: string; detail: string; state: StepState }[] {
   const t = me.team, s = me.submission, r1 = t?.round1Result, r2 = t?.round2
-  const paid = r2 === 'pending_verification' || r2 === 'confirmed'
+  const paid = r2 === 'pending_verification' || r2 === 'receipt_needed' || r2 === 'confirmed'
   return [
     { label: 'Team', detail: t ? t.name : 'Not registered', state: t ? 'done' : 'now' },
     { label: 'Submission', detail: s ? `Saved ${fmtDate(s.updatedAt)}` : 'Not submitted', state: s ? 'done' : t ? 'now' : '' },
     { label: 'Round 1 result', detail: r1 === 'selected' ? 'Selected' : r1 === 'not_selected' ? 'Not selected' : 'Judging', state: r1 === 'selected' ? 'done' : r1 === 'not_selected' ? 'stop' : s ? 'now' : '' },
     { label: 'Problem statement', detail: r2 === 'held' ? 'Slot held' : paid ? 'Booked' : 'Not picked', state: paid ? 'done' : r1 === 'selected' ? 'now' : '' },
-    { label: 'Payment check', detail: r2 === 'confirmed' ? 'Verified' : r2 === 'pending_verification' ? 'Being checked' : r2 === 'rejected' ? 'Rejected' : 'Not yet', state: r2 === 'confirmed' ? 'done' : r2 === 'rejected' ? 'stop' : r2 === 'pending_verification' ? 'now' : '' },
+    { label: 'Payment check', detail: r2 === 'confirmed' ? 'Verified' : r2 === 'pending_verification' ? 'Being checked' : r2 === 'receipt_needed' ? 'New receipt needed' : r2 === 'rejected' ? 'Rejected' : 'Not yet', state: r2 === 'confirmed' ? 'done' : r2 === 'rejected' ? 'stop' : r2 === 'pending_verification' || r2 === 'receipt_needed' ? 'now' : '' },
     { label: 'Check-in', detail: t?.checkedInAt ? fmtDate(t.checkedInAt) : 'On event day', state: t?.checkedInAt ? 'done' : r2 === 'confirmed' ? 'now' : '' },
   ]
 }
 
 /** A second payment is hard to get back, so every place that offers a new slot says this. */
-const AlreadyPaid = () => <Text mt={6}><b>Already paid? Do not pay again.</b> Hold a slot and enter the same payment ID and receipt. If the slots are full, contact the organisers.</Text>
+const AlreadyPaid = () => <Text mt={6}><b>Already paid? Do not pay again.</b> Tick "I have already paid" below and send your payment ID and receipt.</Text>
 
 function NextStep({ me }: { me: Me }) {
   const t = me.team, r2 = t?.round2
@@ -37,7 +37,9 @@ function NextStep({ me }: { me: Me }) {
   if (t.round1Result === 'not_selected') return step('bad', 'Your team was not selected for round 2. Thank you for building with us.')
   if (r2 === 'confirmed') return step('good', "You're in. Show your QR ticket at the venue.", ['Open your ticket', '#/ticket'])
   if (r2 === 'pending_verification') return step('wait', 'Your payment is being checked by a volunteer. Your slot stays reserved meanwhile.')
-  if (r2 === 'rejected') return step('bad', `Your payment could not be verified: ${t.rejectionReason}.`, ['Book a slot again', '#/round2'])
+  if (r2 === 'receipt_needed') return step('wait', `We need a new receipt: ${me.hold?.receiptRequest}. Your slot is safe and you do not need to pay again.`, ['Send a new receipt', '#/round2'])
+  if (r2 === 'rejected') return step('bad', `Your payment could not be verified: ${t.rejectionReason}. If you have paid, do not pay again. Send your payment ID and receipt once more.`, ['Go to round 2', '#/round2'])
+  if (r2 === 'released') return step('wait', 'You do not have a slot right now. If you have already paid, do not pay again. Send your payment ID and receipt instead.', ['Go to round 2', '#/round2'])
   if (r2 === 'held') return step('wait', 'You have a slot on hold. Finish paying before the timer runs out.', ['Finish paying', '#/round2'])
   return me.settings.round2Open
     ? step('good', "You're through to round 2! Pick your problem statement and pay the fee.", ['Pick a problem statement', '#/round2'])
@@ -199,10 +201,12 @@ export function Round2Page() {
   const [pick, setPick] = useState('')
   const [paymentId, setPaymentId] = useState('')
   const [file, setFile] = useState<File | null>(null)
-  const { busy, error, run } = useAction()
+  const { busy, error, run, setError } = useAction()
   const [leaving, setLeaving] = useState(false)
+  const [hasPaid, setHasPaid] = useState(false)
+  useEffect(() => { if (me?.hold?.state === 'receipt_needed') setPaymentId(me.hold.paymentId ?? '') }, [me?.hold?.state])
   const now = useNow()
-  const expired = me?.hold?.state === 'held' && me.hold.expiresAt <= now
+  const expired = me?.hold?.state === 'held' && me.hold.closesAt <= now
   useEffect(() => {
     // Timer ran out on screen: the server releases the slot, so keep asking until it shows.
     if (!expired) return
@@ -213,7 +217,10 @@ export function Round2Page() {
   const team = me.team
   if (team?.round1Result !== 'selected') return <><PageHead title="Round 2" /><Note>Round 2 is for the teams selected in round 1.</Note></>
   const hold = me.hold
-  const left = hold?.state === 'held' ? Math.max(0, hold.expiresAt - now) : 0
+  const inTime = hold?.state === 'held' && hold.expiresAt > now
+  const closed = hold?.state === 'held' && hold.closesAt <= now
+  // First the time to pay, then a few more minutes for a team that has paid to send its receipt.
+  const left = hold?.state === 'held' ? Math.max(0, (inTime ? hold.expiresAt : hold.closesAt) - now) : 0
   const mm = String(Math.floor(left / 60000)).padStart(2, '0'), ss = String(Math.floor((left % 60000) / 1000)).padStart(2, '0')
   const title = (id?: string) => list.data?.find((p) => p.psId === id)?.title ?? id
 
@@ -221,36 +228,64 @@ export function Round2Page() {
   if (team.round2 === 'confirmed') return <><PageHead title="Round 2" /><Note kind="good">Your slot for <b>{title(team.round2Ps)}</b> is confirmed. <Anchor href="#/ticket">Open your ticket</Anchor></Note></>
   if (team.round2 === 'pending_verification') return <><PageHead title="Round 2" /><Note kind="wait">You booked <b>{title(team.round2Ps)}</b>. A volunteer is checking payment {hold?.paymentId}. You'll get an email when it's done.</Note></>
 
+  /** Uploads the receipt, then sends it with the payment ID. */
+  const send = (method: string, path: string, extra: object = {}) => run(async () => {
+    if (!file) throw new Error('Add the payment receipt PDF')
+    const receiptKey = await uploadPdf('/round2/receipt-upload-url', file)
+    return api(method, path, { ...extra, paymentId, receiptKey })
+  })
+  const paymentFields = (
+    <>
+      <TextInput label="Payment ID" description="It's on your receipt, e.g. pay_N1x2Ab3Cd4Ef5G" required value={paymentId} onChange={(e) => setPaymentId(e.target.value)} />
+      <FileField label="Receipt (PDF)" hint="The PDF receipt from the payment email. Screenshots are flagged for a manual check." file={file} onFile={setFile} required />
+    </>
+  )
+
+  if (hold?.state === 'receipt_needed') {
+    return (
+      <>
+        <PageHead title="Send a new receipt">Your slot for <b>{title(hold.psId)}</b> is safe. You do not need to pay again.</PageHead>
+        <Stack>
+          <Note kind="wait">A volunteer asked for a new receipt: {hold.receiptRequest}</Note>
+          <Panel>
+            <Stack component="form" onSubmit={async (e) => { e.preventDefault(); if (await send('POST', '/round2/receipt')) { setFile(null); await refreshMe() } }}>
+              {paymentFields}
+              <ErrorNote error={error} />
+              <Group><Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send new receipt'}</Button></Group>
+            </Stack>
+          </Panel>
+        </Stack>
+      </>
+    )
+  }
+
   if (hold?.state === 'held') {
     return (
       <>
-        <PageHead title="Pay to keep your slot">You're holding a slot for <b>{title(hold.psId)}</b>. Pay and confirm before the timer ends, or the slot goes back to the pool.</PageHead>
+        <PageHead title={inTime ? 'Pay to keep your slot' : 'Time to pay is over'}>{inTime
+          ? <>You're holding a slot for <b>{title(hold.psId)}</b>. Pay and confirm before the timer ends, or the slot goes back to the pool.</>
+          : <>If you have paid for <b>{title(hold.psId)}</b>, send your payment ID and receipt now. If you have not paid, do not pay: the slot is about to go back to the pool.</>}</PageHead>
         <Stack>
           <Panel>
-            <p className={`big-clock ${left < 120000 ? 'low' : ''}`} aria-live="off">{mm}:{ss}</p>
-            <Progress value={(left / (me.settings.holdMinutes * 60000)) * 100} color={left < 120000 ? 'coral' : 'gold'} aria-label="Time left on your hold" />
-            <Text c="dimmed">{left ? 'Time left on your hold' : 'Your hold has ended. Checking your slot…'}</Text>
+            <p className={`big-clock ${left < 120000 || !inTime ? 'low' : ''}`} aria-live="off">{mm}:{ss}</p>
+            <Progress value={(left / (inTime ? me.settings.holdMinutes * 60000 : hold.closesAt - hold.expiresAt)) * 100} color={left < 120000 || !inTime ? 'coral' : 'gold'} aria-label="Time left on your hold" />
+            <Text c="dimmed">{closed ? 'Your hold has ended. Checking your slot…' : inTime ? 'Time left to pay' : 'Time left to send a receipt you already have'}</Text>
           </Panel>
-          <Panel title="1. Pay the fee">
+          {inTime && <Panel title="1. Pay the fee">
             <Text><b>Already paid in an earlier try? Do not pay again.</b> Go to step 2 and enter that payment ID and receipt.</Text>
             <Text>Pay {me.settings.feeAmount != null ? <b>₹{me.settings.feeAmount}</b> : 'the fee'} using the college payment page. Use the team lead's email so the receipt reaches you.</Text>
             {me.settings.paymentLink ? <Group><LinkButton href={me.settings.paymentLink} target="_blank" rel="noreferrer">Open the payment page</LinkButton></Group> : <Note kind="wait">The payment link has not been set yet. Ask the organisers.</Note>}
-          </Panel>
-          <Panel title="2. Confirm your payment">
+          </Panel>}
+          <Panel title={inTime ? '2. Confirm your payment' : 'Confirm your payment'}>
             <Stack component="form" onSubmit={async (e) => {
               e.preventDefault()
-              const ok = await run(async () => {
-                if (!file) throw new Error('Add the payment receipt PDF')
-                const receiptKey = await uploadPdf('/round2/receipt-upload-url', file)
-                return api('POST', '/round2/confirm', { holdId: hold.holdId, paymentId, receiptKey })
-              })
+              const ok = await send('POST', '/round2/confirm', { holdId: hold.holdId })
               if (ok) await refreshMe()
             }}>
-              <TextInput label="Payment ID" description="It's on your receipt, e.g. pay_N1x2Ab3Cd4Ef5G" required value={paymentId} onChange={(e) => setPaymentId(e.target.value)} />
-              <FileField label="Receipt (PDF)" hint="The PDF receipt from the payment email. Screenshots are flagged for a manual check." file={file} onFile={setFile} required />
+              {paymentFields}
               <ErrorNote error={error} />
               <Group>
-                <Button type="submit" disabled={busy || left === 0}>{busy ? 'Confirming…' : 'Confirm payment'}</Button>
+                <Button type="submit" disabled={busy || closed}>{busy ? 'Confirming…' : 'Confirm payment'}</Button>
                 <Button variant="default" disabled={busy} onClick={() => setLeaving(true)}>Give up this slot</Button>
               </Group>
             </Stack>
@@ -265,32 +300,36 @@ export function Round2Page() {
     )
   }
 
+  const lost = team.round2 === 'released' || team.round2 === 'rejected'
+  const canPick = me.settings.round2Open || hasPaid
   return (
     <>
       <PageHead title="Pick your problem statement">
-        {me.settings.round2Open ? `Picking holds a slot for ${me.settings.holdMinutes} minutes while you pay. Slots go first come, first served.` : 'Slot booking is not open yet. We will email you when it opens.'}
+        {me.settings.round2Open ? `Picking holds a slot for ${me.settings.holdMinutes} minutes while you pay. Slots go first come, first served.` : lost ? 'Slot booking is closed. If you have already paid, you can still send your payment below.' : 'Slot booking is not open yet. We will email you when it opens.'}
       </PageHead>
       <Stack component="form" onSubmit={async (e) => {
         e.preventDefault()
-        const ok = await run(() => api('POST', '/round2/hold', { problemStatementId: pick }))
-        if (ok) await refreshMe()
+        const ok = hasPaid ? await send('POST', '/round2/late', { problemStatementId: pick }) : await run(() => api('POST', '/round2/hold', { problemStatementId: pick }))
+        if (ok) { setHasPaid(false); await refreshMe() }
         else void list.reload()
       }}>
         {team.round2 === 'rejected' && <Note kind="bad">Your last payment was rejected: {team.rejectionReason}. You can book again.<AlreadyPaid /></Note>}
-        {team.round2 === 'released' && <Note kind="wait">Your previous hold ended without a confirmed payment. Pick again if slots are left.<AlreadyPaid /></Note>}
+        {team.round2 === 'released' && <Note kind="wait">Your last hold ended without a confirmed payment. Pick again if slots are left.<AlreadyPaid /></Note>}
+        {lost && <Checkbox size="md" label="I have already paid" checked={hasPaid} onChange={(e) => { setError(null); setHasPaid(e.target.checked) }} />}
         <Panel>
           {list.loading && !list.data ? <Loading /> : <ErrorNote error={list.error} />}
           <Stack gap="xs" role="radiogroup" aria-label="Problem statement">
             {list.data?.map((p) => {
               const full = (p.slotsLeft ?? 0) === 0
               return <Choice key={p.psId} name="ps2" value={p.psId} title={p.title} detail={p.domain} tag={<Tag kind={full ? 'bad' : 'good'}>{full ? 'Full' : `${p.slotsLeft} left`}</Tag>}
-                disabled={full || !me.settings.round2Open} checked={pick === p.psId} onPick={() => setPick(p.psId)} />
+                disabled={full || !canPick} checked={pick === p.psId} onPick={() => setPick(p.psId)} />
             })}
           </Stack>
         </Panel>
+        {hasPaid && <Panel title="Your payment"><Text c="dimmed">Pick a problem statement with a slot left, then send these. If every slot is full, contact the organisers.</Text>{paymentFields}</Panel>}
         <ErrorNote error={error} />
         <Group>
-          <Button type="submit" disabled={!pick || busy || !me.settings.round2Open}>{busy ? 'Holding…' : 'Hold this slot and pay'}</Button>
+          <Button type="submit" disabled={!pick || busy || !canPick}>{hasPaid ? (busy ? 'Sending…' : 'Send payment for this slot') : busy ? 'Holding…' : 'Hold this slot and pay'}</Button>
           <Button variant="default" leftSection={<IconRefresh size={18} />} onClick={() => { void refreshMe(); void list.reload() }}>Refresh slots</Button>
         </Group>
       </Stack>

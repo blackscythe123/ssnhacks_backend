@@ -81,13 +81,13 @@ export async function downloadTeamsCsv() {
 
 // ---- shapes returned by the API ----
 export interface Member { name: string; email: string; phone: string; college: string; year: string }
-export interface Team { teamId: string; name: string; leaderEmail: string; members: Member[]; round1Result: 'pending' | 'selected' | 'not_selected'; round2: 'none' | 'held' | 'pending_verification' | 'confirmed' | 'rejected' | 'released'; round2Ps?: string; rejectionReason?: string; checkedInAt?: string }
+export interface Team { teamId: string; name: string; leaderEmail: string; members: Member[]; round1Result: 'pending' | 'selected' | 'not_selected'; round2: 'none' | 'held' | 'pending_verification' | 'receipt_needed' | 'confirmed' | 'rejected' | 'released'; round2Ps?: string; rejectionReason?: string; checkedInAt?: string }
 export interface Submission { problemStatementId: string; videoUrl: string; repoUrl: string; pptKey: string; deployedUrl?: string; updatedAt: string; pptUrl?: string }
 export interface ProblemStatement { psId: string; title: string; domain: string; brief: string; capacity: number; taken: number; slotsLeft?: number }
 export interface Me {
   user: { sub: string; email: string; roles: Role[] }
   team: Team | null
   submission: Submission | null
-  hold: { holdId: string; psId: string; state: 'held' | 'pending' | 'confirmed'; expiresAt: number; paymentId?: string } | null
+  hold: { holdId: string; psId: string; state: 'held' | 'pending' | 'receipt_needed' | 'confirmed'; expiresAt: number; closesAt: number; paymentId?: string; receiptRequest?: string } | null
   settings: { round1Open: boolean; round1Deadline: string | null; round2Open: boolean; holdMinutes: number; feeAmount: number | null; paymentLink: string; maxTeamSize: number }
 }

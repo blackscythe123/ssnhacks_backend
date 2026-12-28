@@ -7,6 +7,7 @@ import { ddb, key } from '../lib/db.js'
 import { body, fail, randomId } from '../lib/http.js'
 import { get, getSettings, put, round1IsOpen, scanType, type Hold, type ProblemStatement, type Submission, type Team } from '../lib/model.js'
 import { checkPdf } from '../lib/pdf.js'
+import { RECEIPT_GRACE_MS } from '../lib/round2.js'
 import { signToken } from '../lib/sign.js'
 import { storage } from '../lib/storage.js'
 
@@ -47,7 +48,7 @@ participant.get('/me', async (c) => {
     user,
     team: team ?? null,
     submission: submission ?? null,
-    hold: hold ? { holdId: hold.holdId, psId: hold.psId, state: hold.state, expiresAt: hold.expiresAt, paymentId: hold.paymentId } : null,
+    hold: hold ? { holdId: hold.holdId, psId: hold.psId, state: hold.state, expiresAt: hold.expiresAt, closesAt: hold.expiresAt + RECEIPT_GRACE_MS, paymentId: hold.paymentId, receiptRequest: hold.receiptRequest } : null,
     settings: {
       round1Open: round1IsOpen(settings),
       round1Deadline: settings.round1Deadline,

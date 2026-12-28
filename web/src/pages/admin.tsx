@@ -157,7 +157,7 @@ export function AdminJudging() {
   const published = !!teams.data?.some((t) => t.round1Result !== 'pending')
   const changing = results.data?.filter((r) => r.round1Result !== (r.rank <= n ? 'selected' : 'not_selected')).length ?? 0
   const top = new Set(results.data?.filter((r) => r.rank <= n).map((r) => r.teamId))
-  const losing = teams.data?.filter((t) => ['held', 'pending_verification', 'confirmed'].includes(t.round2) && !top.has(t.teamId)) ?? []
+  const losing = teams.data?.filter((t) => ['held', 'pending_verification', 'receipt_needed', 'confirmed'].includes(t.round2) && !top.has(t.teamId)) ?? []
   // Start from what is already published, so pressing the button again does not quietly change it.
   useEffect(() => { if (selectedNow) setCount(String(selectedNow)) }, [selectedNow])
   const askPublish = async () => { await Promise.all([results.reload(), teams.reload()]); setConfirming('publish') }

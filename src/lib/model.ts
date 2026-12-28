@@ -4,7 +4,7 @@ import { ddb, key } from './db.js'
 
 export interface Member { name: string; email: string; phone: string; college: string; year: string }
 export type Round1Result = 'pending' | 'selected' | 'not_selected'
-export type Round2State = 'none' | 'held' | 'pending_verification' | 'confirmed' | 'rejected' | 'released'
+export type Round2State = 'none' | 'held' | 'pending_verification' | 'receipt_needed' | 'confirmed' | 'rejected' | 'released'
 
 export interface Team {
   teamId: string
@@ -22,10 +22,14 @@ export interface Submission { teamId: string; problemStatementId: string; videoU
 export interface ProblemStatement { psId: string; title: string; domain: string; brief: string; capacity: number; taken: number }
 export interface Review { teamId: string; reviewer: string; scores: Record<string, number>; total: number; comment: string; updatedAt: string }
 export interface Hold {
-  teamId: string; holdId: string; psId: string; state: 'held' | 'pending' | 'confirmed'; expiresAt: number; createdAt: string
+  teamId: string; holdId: string; psId: string; state: 'held' | 'pending' | 'receipt_needed' | 'confirmed'; expiresAt: number; createdAt: string
   paymentId?: string; receiptKey?: string; receiptText?: string
   flags?: { noText: boolean; paymentIdNotFound: boolean; amountNotFound: boolean }
   submittedAt?: string
+  /** Why a volunteer asked for a new receipt. Set only while waiting for it. */
+  receiptRequest?: string
+  /** Paid, but sent the receipt after losing the slot. */
+  late?: boolean
 }
 export interface ReceiptFlagsLike { noText: boolean; paymentIdNotFound: boolean; amountNotFound: boolean }
 export interface Criterion { id: string; label: string; max: number }

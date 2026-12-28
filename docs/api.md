@@ -77,9 +77,11 @@ EVENT DAY
 |---|---|---|
 | GET | `/round2/problem-statements` | Problem statements with live slots left |
 | POST | `/round2/hold` | `{ problemStatementId }` returns `{ holdId, expiresAt, paymentLink }`. One active hold per team. Fails if no slots are left |
+| POST | `/round2/late` | `{ problemStatementId, paymentId, receiptKey }`. For a team that paid but lost its slot. Takes a free slot and goes straight to verification, even after booking closes |
+| POST | `/round2/receipt` | `{ paymentId, receiptKey }`. The new receipt a volunteer asked for |
 | DELETE | `/round2/hold` | Give up my hold early |
 | POST | `/round2/receipt-upload-url` | Presigned upload URL for the payment receipt. PDF only |
-| POST | `/round2/confirm` | `{ holdId, paymentId, receiptKey }`. Sets status to subject to verification, and the slot stays taken. Rejects a payment ID that has already been used |
+| POST | `/round2/confirm` | `{ holdId, paymentId, receiptKey }`. Sets status to subject to verification, and the slot stays taken. Accepted until 5 minutes after the timer ends. Rejects a payment ID that has already been used |
 
 ### Volunteer: payment checks
 | Method | Path | What it does |
@@ -87,6 +89,7 @@ EVENT DAY
 | GET | `/verify/queue` | Teams waiting for verification, oldest first |
 | GET | `/verify/:teamId` | Payment ID, receipt link, text extracted from the PDF, and automatic flags (ID not found in PDF, amount mismatch, PDF looks like a scanned image) |
 | POST | `/verify/:teamId/approve` | Status becomes confirmed, and the QR ticket is emailed |
+| POST | `/verify/:teamId/request-receipt` | `{ reason }`. The team is emailed for a new receipt and keeps its slot |
 | POST | `/verify/:teamId/reject` | `{ reason }`. The slot is released and the team is emailed and can try again |
 
 ### Volunteer: event day

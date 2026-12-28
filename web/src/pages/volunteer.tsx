@@ -6,15 +6,16 @@ import { api } from '../api'
 import { scan, type Seen } from '../scan'
 import { ErrorNote, LinkButton, Loading, Note, OpenPdf, PageHead, Panel, PdfView, Tag, fmtDate, useAction, useLoad } from '../ui'
 
-interface QueueItem { teamId: string; teamName: string; problemStatement: string; state: string; paymentId: string | null; submittedAt: string | null; flags: Record<string, boolean> | null }
+interface QueueItem { late?: boolean; receiptRequest?: string | null; teamId: string; teamName: string; problemStatement: string; state: string; paymentId: string | null; submittedAt: string | null; flags: Record<string, boolean> | null }
 const FLAG_TEXT: Record<string, string> = { noText: 'Receipt has no text (likely a screenshot)', paymentIdNotFound: 'Payment ID not found in receipt', amountNotFound: 'Fee amount not found in receipt' }
 const flagList = (f: Record<string, boolean> | null) => Object.entries(f ?? {}).filter(([, v]) => v).map(([k]) => FLAG_TEXT[k] ?? k)
 
 export function VerifyQueue() {
   const q = useLoad(() => api<QueueItem[]>('GET', '/verify/queue'))
+  const asked = useLoad(() => api<QueueItem[]>('GET', '/verify/queue?status=receipt_needed'))
   return (
     <>
-      <PageHead title="Payments to check" actions={<Button variant="default" leftSection={<IconRefresh size={18} />} onClick={() => void q.reload()}>Refresh</Button>}>
+      <PageHead title="Payments to check" actions={<Button variant="default" leftSection={<IconRefresh size={18} />} onClick={() => { void q.reload(); void asked.reload() }}>Refresh</Button>}>
         {q.data?.length ? `${q.data.length} waiting, oldest first. ` : ''}Compare each receipt with the payment ID, then approve or reject.
       </PageHead>
       {q.loading ? <Loading /> : <ErrorNote error={q.error} />}
@@ -31,26 +32,44 @@ export function VerifyQueue() {
           )
         })}
       </div>
+      <ErrorNote error={asked.error} />
+      {!!asked.data?.length && (
+        <Stack mt="xl" gap="sm">
+          <Title order={2} size="h3">Waiting for a new receipt</Title>
+          <Text c="dimmed">These teams keep their slot. If one never replies, open it and reject it to free the slot.</Text>
+          <div className="items">
+            {asked.data.map((x) => (
+              <a key={x.teamId} className="item" href={`#/verify/${x.teamId}`}>
+                <span><b>{x.teamName}</b><span className="muted small">{x.problemStatement}</span><span className="muted small">Asked: {x.receiptRequest}</span></span>
+                <Tag kind="wait">Waiting</Tag><IconArrowRight size={18} aria-hidden />
+              </a>
+            ))}
+          </div>
+        </Stack>
+      )}
     </>
   )
 }
 
-const REASONS = ['Receipt is not readable. Hold a slot again and send the PDF from the email with the same payment ID', 'Payment ID does not match the receipt', 'Amount paid is not the full fee']
-interface VerifyDetail { teamId: string; teamName: string; leaderEmail: string; members: { name: string }[]; problemStatement: string; state: string; paymentId: string | null; submittedAt: string | null; flags: Record<string, boolean> | null; receiptText: string; receiptUrl: string | null; feeAmount: number | null }
+const RECEIPT_REASONS = ['The receipt is a screenshot. Please upload the PDF from the payment email', 'The receipt cannot be read', 'The payment ID does not match the receipt']
+const REASONS = ['No new receipt came', 'Payment ID does not match the receipt', 'Amount paid is not the full fee']
+interface VerifyDetail { late?: boolean; receiptRequest?: string | null; teamId: string; teamName: string; leaderEmail: string; members: { name: string }[]; problemStatement: string; state: string; paymentId: string | null; submittedAt: string | null; flags: Record<string, boolean> | null; receiptText: string; receiptUrl: string | null; feeAmount: number | null }
 
 export function VerifyTeam({ teamId }: { teamId: string }) {
   const d = useLoad(() => api<VerifyDetail>('GET', `/verify/${teamId}`), [teamId])
   const queue = useLoad(() => api<QueueItem[]>('GET', '/verify/queue'), [teamId])
   const [reason, setReason] = useState('')
-  const [rejecting, setRejecting] = useState(false)
+  const [form, setForm] = useState<'ask' | 'reject' | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const { busy, error, run, setError } = useAction()
-  useEffect(() => { setReason(''); setRejecting(false); setDone(null); setError(null) }, [teamId, setError])
+  useEffect(() => { setReason(''); setForm(null); setDone(null); setError(null) }, [teamId, setError])
   if (d.loading) return <Loading />
   // Never show one team's receipt with another team's Approve button.
   if (d.error || !d.data) return <ErrorNote error={d.error} />
   const x = d.data
   const flags = flagList(x.flags)
+  const waiting = x.state === 'receipt_needed'
+  const show = (f: 'ask' | 'reject' | null) => { setReason(''); setError(null); setForm(f) }
   const next = queue.data?.find((i) => i.teamId !== teamId)
   return (
     <>
@@ -70,6 +89,7 @@ export function VerifyTeam({ teamId }: { teamId: string }) {
               <dt>Members</dt><dd>{x.members.map((m) => m.name).join(', ')}</dd>
               <dt>Sent</dt><dd>{fmtDate(x.submittedAt)}</dd>
             </dl>
+            {x.late && <Note>Sent after the team lost its slot. Check that this payment is theirs.</Note>}
             {flags.length ? <Note kind="bad"><b>Look closely:</b> {flags.join('. ')}.</Note> : <Note kind="good">The payment ID and fee were both found in the receipt text. Still open it and check it is genuine.</Note>}
           </Panel>
           {done ? (
@@ -77,23 +97,28 @@ export function VerifyTeam({ teamId }: { teamId: string }) {
               <Note kind="good">{done}</Note>
               {next ? <LinkButton href={`#/verify/${next.teamId}`} rightSection={<IconArrowRight size={18} />}>Next: {next.teamName}</LinkButton> : queue.data && <Text c="dimmed">Nothing else is waiting.</Text>}
             </>
-          ) : x.state !== 'pending' ? <Note>This team is {x.state === 'confirmed' ? 'already approved' : `in state "${x.state}"`}.</Note> : (
+          ) : x.state !== 'pending' && !waiting ? <Note>This team is {x.state === 'confirmed' ? 'already approved' : `in state "${x.state}"`}.</Note> : (
             <Panel title="Decision">
-              {!rejecting ? (
+              {waiting && <Note kind="wait">Waiting for a new receipt. The team was told: {x.receiptRequest}</Note>}
+              {!form ? waiting ? <Button variant="default" onClick={() => show('reject')}>Reject…</Button> : (
                 <>
                   <Text c="dimmed">Approving emails the team their ticket. It cannot be undone here.</Text>
                   <ErrorNote error={error} />
                   <Button color="mint" disabled={busy} onClick={async () => { if (await run(() => api('POST', `/verify/${teamId}/approve`))) setDone(`${x.teamName} approved. Their ticket has been emailed.`) }}>Approve payment</Button>
-                  <Button variant="default" disabled={busy} onClick={() => setRejecting(true)}>Reject…</Button>
+                  <Button variant="default" disabled={busy} onClick={() => show('ask')}>Ask for a new receipt…</Button>
+                  <Button variant="default" disabled={busy} onClick={() => show('reject')}>Reject…</Button>
                 </>
               ) : (
-                <Stack component="form" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api('POST', `/verify/${teamId}/reject`, { reason }))) setDone(`${x.teamName} rejected. Their slot is free again.`) }}>
-                  <Text c="dimmed">This frees their slot and emails them your reason. If only the file is wrong, contact the lead first, so they do not lose their slot.</Text>
-                  <Stack gap={6}>{REASONS.map((r) => <Chip key={r} variant="outline" checked={reason === r} onChange={() => setReason(r)} styles={{ label: { height: 'auto', whiteSpace: 'normal', padding: '6px 12px' } }}>{r}</Chip>)}</Stack>
-                  <TextInput label="Reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <Stack component="form" onSubmit={async (e) => {
+                  e.preventDefault()
+                  if (await run(() => api('POST', `/verify/${teamId}/${form === 'ask' ? 'request-receipt' : 'reject'}`, { reason }))) setDone(form === 'ask' ? `Asked ${x.teamName} for a new receipt. Their slot is kept.` : `${x.teamName} rejected. Their slot is free again.`)
+                }}>
+                  <Text c="dimmed">{form === 'ask' ? 'They keep their slot and get your message by email. They do not pay again.' : 'This frees their slot and emails them your reason. If only the receipt is wrong, ask for a new one instead.'}</Text>
+                  <Stack gap={6}>{(form === 'ask' ? RECEIPT_REASONS : REASONS).map((r) => <Chip key={r} variant="outline" checked={reason === r} onChange={() => setReason(r)} styles={{ label: { height: 'auto', whiteSpace: 'normal', padding: '6px 12px' } }}>{r}</Chip>)}</Stack>
+                  <TextInput label={form === 'ask' ? 'What is wrong with it?' : 'Reason'} required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
                   <ErrorNote error={error} />
-                  <Button type="submit" color="coral" disabled={busy || reason.trim().length < 3}>Reject payment</Button>
-                  <Button variant="default" disabled={busy} onClick={() => setRejecting(false)}>Cancel</Button>
+                  <Button type="submit" color={form === 'ask' ? undefined : 'coral'} disabled={busy || reason.trim().length < 3}>{form === 'ask' ? 'Ask for a new receipt' : 'Reject payment'}</Button>
+                  <Button variant="default" disabled={busy} onClick={() => show(null)}>Cancel</Button>
                 </Stack>
               )}
             </Panel>

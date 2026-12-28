@@ -23,4 +23,6 @@ Each locked decision has a test or check that fails the build if it is broken.
 - Publishing round 1 results asks for a second yes, because the emails cannot be taken back.
 - Plain black, white and grey. Only status labels have a colour.
 - Money, slot and score mistakes the two EGM reviews found are locked in by `web/e2e/safety.spec.ts`.
-- Not built yet: accepting a late payment, asking for a new receipt without losing the slot, and checking a team in by name.
+- After the pay timer ends, the slot is kept 5 more minutes for the receipt. A team that paid but lost its slot sends its payment for any free slot, and is never asked to pay again. Slots are never oversold. Guarded by `test/flow.test.ts`.
+- A volunteer can ask for a new receipt. The team keeps its slot until someone approves or rejects it.
+- Not built yet: checking a team in by name.
