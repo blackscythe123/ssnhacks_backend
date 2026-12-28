@@ -1,10 +1,11 @@
 /* Only what Mantine does not cover. Colours come from theme.ts, so both themes work. */
+html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 p { margin: 0; }
 .muted { color: var(--mantine-color-dimmed); }
 .small { font-size: 0.875rem; }
 .nums { font-variant-numeric: tabular-nums; }
-.brand { font: 800 1.15rem 'Syne', system-ui, sans-serif; color: var(--mantine-color-text); text-decoration: none; }
-.brand span { color: var(--accent); }
+.brand { font: 600 1.15rem 'Space Grotesk', system-ui, sans-serif; color: var(--mantine-color-text); text-decoration: none; }
+.brand span { color: var(--mantine-color-dimmed); font-weight: 400; }
 .nav-group { font-size: 0.8rem; color: var(--mantine-color-dimmed); padding: 14px 12px 4px; }
 .page { max-width: 1160px; margin: 0 auto; padding-bottom: 64px; }
 .page-head { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-end; margin: 12px 0 28px; }
@@ -67,19 +68,20 @@ p { margin: 0; }
 .score { display: grid; grid-template-columns: 1fr 84px; gap: 4px 14px; align-items: center; }
 .score label { grid-column: 1 / -1; font-weight: 500; }
 .total { display: flex; align-items: baseline; gap: 8px; border-top: 1px solid var(--edge); padding-top: 14px; }
-.total b { font: 700 2rem/1 'Syne', system-ui, sans-serif; }
+.total b { font: 600 2rem/1 'Space Grotesk', system-ui, sans-serif; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
 .facts dt { color: var(--mantine-color-dimmed); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 tr.cut td { border-bottom: 2px solid var(--accent); }
 
 /* ---------- round 2, ticket, check-in ---------- */
-.big-clock { font: 700 3.2rem/1 'Syne', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.big-clock { font: 600 3.2rem/1 'Space Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .big-clock.low { color: var(--mantine-color-coral-text); }
-.ticket { background: #fff; color: #141020; border: 1px solid var(--edge); border-radius: 6px; padding: 24px; display: grid; gap: 14px; justify-items: center; max-width: 360px; }
+.ticket { background: #fff; color: #000; border: 1px solid var(--edge); border-radius: 6px; padding: 24px; display: grid; gap: 14px; justify-items: center; max-width: 360px; }
 .ticket img { width: 100%; max-width: 280px; image-rendering: pixelated; }
 .camera { width: 100%; max-width: 460px; aspect-ratio: 4 / 3; object-fit: cover; background: #000; border-radius: 4px; }
 pre.receipt { white-space: pre-wrap; max-height: 260px; overflow: auto; background: var(--soft); border-radius: 4px; padding: 12px; font-size: 0.85rem; margin: 8px 0 0; }
 @media print { .mantine-AppShell-header, .mantine-AppShell-navbar, .page-head, .no-print { display: none !important; } .ticket { border: 0; } }
 /* Mantine picks button text for the light theme's darker shades; the dark theme's buttons are pale. */
-[data-mantine-color-scheme='dark'] .mantine-Button-root:is([data-variant='filled'], :not([data-variant])):not(:disabled) { color: #171126; }
+[data-mantine-color-scheme='dark'] .mantine-Button-root:is([data-variant='filled'], :not([data-variant])):not(:disabled) { color: #000; }
+[data-mantine-color-scheme='dark'] :is(.mantine-Checkbox-icon, .mantine-Radio-icon) { color: #000; }

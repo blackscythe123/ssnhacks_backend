@@ -2,8 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Anchor, Button, Group, Progress, SegmentedControl, Slider, Stack, Tabs, Text, Textarea, TextInput } from '@mantine/core'
 import { IconArrowLeft, IconArrowRight, IconSearch } from '@tabler/icons-react'
 import { api, type ProblemStatement } from '../api'
+import { useUnsaved } from '../router'
 import { useSession } from '../session'
-import { ErrorNote, LinkButton, Loading, Note, Out, PageHead, Panel, PdfView, Tag, useAction, useLoad } from '../ui'
+import { ErrorNote, LinkButton, Loading, Note, OpenPdf, Out, PageHead, Panel, PdfView, Tag, useAction, useLoad } from '../ui'
 
 interface Assignment { teamId: string; teamName: string; problemStatement: string; scored: boolean; total: number | null }
 type Show = 'all' | 'todo' | 'done'
@@ -72,6 +73,8 @@ export function ReviewScore({ teamId }: { teamId: string }) {
   const [comment, setComment] = useState('')
   const { busy, error, run } = useAction()
   const [saved, setSaved] = useState(false)
+  const [touched, setTouched] = useState(false)
+  useUnsaved(touched)
   useEffect(() => {
     if (!d.data) return
     setSaved(false)
@@ -86,21 +89,13 @@ export function ReviewScore({ teamId }: { teamId: string }) {
   const next = list.data?.find((a) => !a.scored && a.teamId !== teamId)
   const frozen = !!me?.settings.round2Open
   const video = embedUrl(x.videoUrl)
-  const set = (id: string, v: string) => { setSaved(false); setScores((s) => ({ ...s, [id]: v })) }
+  const set = (id: string, v: string) => { setSaved(false); setTouched(true); setScores((s) => ({ ...s, [id]: v })) }
 
-  /** The PDF link lasts 5 minutes, so ask for a new one each time. */
-  async function openSlides() {
-    const tab = window.open('', '_blank')
-    if (tab) tab.opener = null
-    const fresh = await run(() => api<ReviewDetail>('GET', `/review/submissions/${teamId}`))
-    if (fresh && tab) tab.location.href = fresh.pptUrl
-    else tab?.close()
-  }
   async function save(e: FormEvent) {
     e.preventDefault()
     setSaved(false)
     const ok = await run(() => api('PUT', `/review/submissions/${teamId}/score`, { scores: Object.fromEntries(Object.entries(scores).map(([k, v]) => [k, Number(v)])), comment }))
-    if (ok) setSaved(true)
+    if (ok) { setSaved(true); setTouched(false) }
   }
 
   return (
@@ -122,7 +117,7 @@ export function ReviewScore({ teamId }: { teamId: string }) {
             </Tabs.List>
             <Tabs.Panel value="slides">
               <PdfView src={x.pptUrl} title={`Presentation from ${x.teamName}`} />
-              <Anchor component="button" type="button" mt="sm" onClick={() => void openSlides()}>Open the presentation in a new tab</Anchor>
+              <OpenPdf link={async () => (await api<ReviewDetail>('GET', `/review/submissions/${teamId}`)).pptUrl}>Open the presentation in a new tab</OpenPdf>
             </Tabs.Panel>
             <Tabs.Panel value="video">
               {video ? <iframe className="viewer video" src={video} title={`Demo video from ${x.teamName}`} allow="fullscreen; encrypted-media" allowFullScreen />
@@ -145,7 +140,7 @@ export function ReviewScore({ teamId }: { teamId: string }) {
                 </div>
               ))}
               <div className="total nums"><span>Total</span><b>{total}</b><span className="muted">of {max}</span></div>
-              <Textarea label="Notes for the organisers (optional)" maxLength={2000} disabled={frozen} value={comment} onChange={(e) => { setSaved(false); setComment(e.target.value) }} />
+              <Textarea label="Notes for the organisers (optional)" maxLength={2000} disabled={frozen} value={comment} onChange={(e) => { setSaved(false); setTouched(true); setComment(e.target.value) }} />
               <ErrorNote error={error} />
               {saved && <Note kind="good">Score saved.{!next && list.data ? ' That was the last one. Thank you!' : ''}</Note>}
               {saved && next

@@ -1,4 +1,5 @@
 import { API_URL } from './env'
+import { clearUnsaved } from './router'
 import { errorType, refresh, type Tokens } from './cognito'
 
 export type Role = 'participant' | 'reviewer' | 'volunteer' | 'admin'
@@ -16,6 +17,7 @@ export const saveSession = (s: Session | null) => (s ? localStorage.setItem(KEY,
 function endSession() {
   saveSession(null)
   window.dispatchEvent(new Event('ssnhacks:signed-out'))
+  clearUnsaved()
   location.hash = '#/login'
 }
 

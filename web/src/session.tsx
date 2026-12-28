@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { clearUnsaved } from './router'
 import { api, loadSession, saveSession, type Me, type Role, type Session } from './api'
 
 interface Ctx { session: Session | null; me: Me | null; refreshMe: () => Promise<void>; signIn: (s: Session) => void; signOut: () => void; error: string | null }
@@ -20,13 +21,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     window.addEventListener('ssnhacks:signed-out', out)
     return () => window.removeEventListener('ssnhacks:signed-out', out)
   }, [])
-  useEffect(() => { if (session) void refreshMe(); else setMe(null) }, [session])
+  useEffect(() => {
+    if (!session) return setMe(null)
+    void refreshMe()
+    // Results, approvals and booking change while a tab sits open, so look again on return.
+    const back = () => { if (document.visibilityState === 'visible') void refreshMe() }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [session])
   return (
     <C.Provider value={{
       session, me, refreshMe, error,
       // Forget the previous person at once, so nothing acts on their details after a switch.
       signIn: (s) => { setMe(null); setError(null); saveSession(s); setSession(s) },
-      signOut: () => { setMe(null); saveSession(null); setSession(null); location.hash = '#/login' },
+      signOut: () => { clearUnsaved(); setMe(null); saveSession(null); setSession(null); location.hash = '#/login' },
     }}>{children}</C.Provider>
   )
 }

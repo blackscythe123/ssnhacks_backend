@@ -98,8 +98,8 @@ function page(route: string, roles: string[]): ReactNode {
     case '/submit': return <SubmitPage />
     case '/round2': return <Round2Page />
     case '/ticket': return <TicketPage />
-    case '/review': return !is('reviewer') ? deny : b ? <ReviewScore teamId={b} /> : <ReviewList />
-    case '/verify': return !is('volunteer') ? deny : b ? <VerifyTeam teamId={b} /> : <VerifyQueue />
+    case '/review': return !is('reviewer') ? deny : b ? <ReviewScore key={b} teamId={b} /> : <ReviewList />
+    case '/verify': return !is('volunteer') ? deny : b ? <VerifyTeam key={b} teamId={b} /> : <VerifyQueue />
     case '/checkin': return is('volunteer') ? <CheckinPage /> : deny
     case '/admin': {
       if (!is('admin') || !roles.includes('admin')) return deny

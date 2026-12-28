@@ -43,7 +43,7 @@ const COLOR: Record<Kind, string> = { good: 'mint', wait: 'gold', bad: 'coral' }
 const ICON = { good: IconCircleCheck, wait: IconClock, bad: IconAlertTriangle }
 export const Note = ({ kind, children }: { kind?: Kind; children: ReactNode }) => {
   const Icon = kind ? ICON[kind] : IconInfoCircle
-  return <Alert role={kind === 'bad' ? 'alert' : 'status'} color={kind ? COLOR[kind] : 'lavender'} icon={<Icon />} styles={{ message: { fontSize: '1rem', color: 'var(--mantine-color-text)' } }}>{children}</Alert>
+  return <Alert role={kind === 'bad' ? 'alert' : 'status'} color={kind ? COLOR[kind] : 'gray'} icon={<Icon />} styles={{ message: { fontSize: '1rem', color: 'var(--mantine-color-text)' } }}>{children}</Alert>
 }
 
 export const ErrorNote = ({ error }: { error: string | null }) => (error ? <Note kind="bad">{error}</Note> : null)
@@ -64,15 +64,31 @@ export const PdfView = ({ src, title }: { src: string; title: string }) => navig
   ? <Note>This browser cannot show PDFs inside the page. Open it in a new tab with the link below.</Note>
   : <iframe className="viewer" src={`${src}#navpanes=0&view=FitH`} title={title} />
 
+/** Links to stored PDFs last 5 minutes, so this asks for a new one on each click. */
+export function OpenPdf({ link, children }: { link: () => Promise<string | null | undefined>; children: ReactNode }) {
+  const { error, run } = useAction()
+  return (
+    <div>
+      <Anchor component="button" type="button" onClick={async () => {
+        const tab = window.open('', '_blank') // opened before waiting, or the browser blocks it
+        if (tab) tab.opener = null
+        const url = await run(link)
+        if (url && tab) tab.location.href = url; else tab?.close()
+      }}>{children} <IconExternalLink size={15} aria-hidden style={{ verticalAlign: -2 }} /></Anchor>
+      <ErrorNote error={error} />
+    </div>
+  )
+}
+
 /** Asks once more before something that cannot be undone. */
-export function Confirm({ opened, onClose, title, action, danger, busy, onConfirm, children }: { opened: boolean; onClose: () => void; title: string; action: string; danger?: boolean; busy?: boolean; onConfirm: () => void; children: ReactNode }) {
+export function Confirm({ opened, onClose, title, action, danger, busy, blocked, onConfirm, children }: { opened: boolean; onClose: () => void; title: string; action: string; danger?: boolean; busy?: boolean; blocked?: boolean; onConfirm: () => void; children: ReactNode }) {
   return (
     <Modal opened={opened} onClose={onClose} title={title} centered closeButtonProps={{ 'aria-label': 'Close' }}>
       <Stack>
         <div>{children}</div>
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button color={danger ? 'coral' : undefined} loading={busy} onClick={onConfirm}>{action}</Button>
+          <Button color={danger ? 'coral' : undefined} loading={busy} disabled={blocked} onClick={onConfirm}>{action}</Button>
         </Group>
       </Stack>
     </Modal>

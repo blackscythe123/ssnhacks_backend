@@ -92,7 +92,12 @@ test('the whole event works through the dashboard', async ({ page, browser }) =>
   await page.getByLabel(/Live link/).fill('https://nimbus.vercel.app')
   await page.getByRole('button', { name: 'Submit project' }).click()
   await expect(page.getByText('Submission saved.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'View the PPT you submitted' })).toBeVisible()
+  const fresh = page.waitForResponse((r) => r.url().endsWith('/submissions/me') && r.request().method() === 'GET')
+  const opened = page.context().waitForEvent('request', (r) => r.url().includes('/local-files'))
+  await page.getByRole('button', { name: 'View the PPT you submitted' }).click()
+  expect((await fresh).ok()).toBe(true)
+  expect((await (await opened).response())?.status()).toBe(200)
+  for (const tab of page.context().pages()) if (tab !== page) await tab.close()
   await page.getByRole('link', { name: 'Overview' }).click()
   await expect(page.getByText('Your project is with the judges.')).toBeVisible()
   await shot(page, '03-participant-submitted')
@@ -116,6 +121,8 @@ test('the whole event works through the dashboard', async ({ page, browser }) =>
   await page.getByRole('link', { name: 'Judging and results' }).click()
   await expect(page.getByText('2 reviewers have signed in')).toBeVisible()
   await page.getByRole('button', { name: 'Assign submissions' }).click()
+  await expect(page.getByText('2 reviewers have signed in. Every submission')).toBeVisible()
+  await page.getByRole('button', { name: 'Assign them' }).click()
   await expect(page.getByText('Assigned 2 submissions, 2 reviewers each.')).toBeVisible()
 
   // ---- both reviewers score both teams (Nimbus higher) ----
@@ -168,6 +175,7 @@ test('the whole event works through the dashboard', async ({ page, browser }) =>
   await page.getByRole('link', { name: 'Settings' }).click()
   await page.getByLabel(/Slot booking open/).check()
   await page.getByRole('button', { name: 'Save settings' }).click()
+  await page.getByRole('button', { name: 'Open slot booking' }).click()
   await expect(page.getByText('Settings saved.')).toBeVisible()
 
   // ---- the team that was not selected is told so ----
@@ -193,7 +201,7 @@ test('the whole event works through the dashboard', async ({ page, browser }) =>
   // ---- volunteer checks and approves ----
   await signInAs(page, 'Volunteer')
   await expect(page.getByRole('heading', { name: 'Payments to check' })).toBeVisible()
-  await expect(page.getByText('Looks fine')).toBeVisible()
+  await expect(page.getByText('ID and amount found')).toBeVisible()
   await page.getByRole('link', { name: 'Team Nimbus' }).click()
   await expect(page.getByText('The payment ID and fee were both found in the receipt text.')).toBeVisible()
   await shot(page, '07-volunteer-verify')

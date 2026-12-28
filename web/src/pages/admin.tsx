@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Anchor, Button, Checkbox, Drawer, Group, Modal, SegmentedControl, Select, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core'
 import { IconDownload, IconPlus, IconRefresh, IconSearch } from '@tabler/icons-react'
 import { api, downloadTeamsCsv, type ProblemStatement, type Team } from '../api'
+import { useUnsaved } from '../router'
 import { Confirm, ErrorNote, Loading, Note, PageHead, Panel, Status, Tag, fmtDate, useAction, useLoad } from '../ui'
 
 type TeamRow = Team & { submitted: boolean; problemStatementId: string | null; reviews: number; paymentId: string | null; createdAt: string }
@@ -112,7 +113,7 @@ export function AdminProblems() {
           </Table.ScrollContainer>
         </Panel>
       )}
-      <Modal opened={!!open} onClose={() => setOpen(null)} size="lg" title={open === 'edit' ? `Edit ${form.psId}` : 'New problem statement'} closeButtonProps={{ 'aria-label': 'Close' }}>
+      <Modal opened={!!open} onClose={() => setOpen(null)} closeOnClickOutside={false} size="lg" title={open === 'edit' ? `Edit ${form.psId}` : 'New problem statement'} closeButtonProps={{ 'aria-label': 'Close' }}>
         <Stack component="form" onSubmit={async (e) => {
           e.preventDefault()
           if (await run(() => api('PUT', '/admin/problem-statements', { ...form, capacity: Number(form.capacity) }))) { setOpen(null); void list.reload() }
@@ -141,11 +142,25 @@ export function AdminJudging() {
   const reviewers = useLoad(() => api<{ sub: string; email: string }[]>('GET', '/admin/reviewers'))
   const [count, setCount] = useState('30')
   const [notify, setNotify] = useState(true)
-  const [confirming, setConfirming] = useState(false)
+  const teams = useLoad(() => api<TeamRow[]>('GET', '/admin/teams'))
+  const settings = useLoad(() => api<Settings>('GET', '/admin/settings'))
+  const [confirming, setConfirming] = useState<'assign' | 'publish' | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const { busy, error, run } = useAction()
   const ranked = results.data?.length ?? 0
   const n = Number(count) || 0
+  const signedIn = reviewers.data?.length ?? 0
+  const submitted = teams.data?.filter((t) => t.submitted) ?? []
+  const unscored = submitted.filter((t) => !t.reviews).length
+  const partly = submitted.filter((t) => t.reviews && t.reviews < (settings.data?.reviewersPerTeam ?? 1)).length
+  const selectedNow = teams.data?.filter((t) => t.round1Result === 'selected').length ?? 0
+  const published = !!teams.data?.some((t) => t.round1Result !== 'pending')
+  const changing = results.data?.filter((r) => r.round1Result !== (r.rank <= n ? 'selected' : 'not_selected')).length ?? 0
+  const top = new Set(results.data?.filter((r) => r.rank <= n).map((r) => r.teamId))
+  const losing = teams.data?.filter((t) => ['held', 'pending_verification', 'confirmed'].includes(t.round2) && !top.has(t.teamId)) ?? []
+  // Start from what is already published, so pressing the button again does not quietly change it.
+  useEffect(() => { if (selectedNow) setCount(String(selectedNow)) }, [selectedNow])
+  const askPublish = async () => { await Promise.all([results.reload(), teams.reload()]); setConfirming('publish') }
   return (
     <>
       <PageHead title="Judging and results">Scores are normalised per judge, so a strict judge and a generous judge count equally.</PageHead>
@@ -153,15 +168,15 @@ export function AdminJudging() {
         <ErrorNote error={error} />
         {msg && <Note kind="good">{msg}</Note>}
         <Panel title="1. Assign submissions">
-          <Text c="dimmed">{reviewers.error ?? (reviewers.data ? `${reviewers.data.length} reviewer${reviewers.data.length === 1 ? '' : 's'} have signed in: ${reviewers.data.map((r) => r.email).join(', ') || 'none yet'}.` : 'Loading reviewers…')} Reviewers show up here after they sign in once. Only submissions not yet assigned are handed out.</Text>
-          <Group><Button disabled={busy} onClick={async () => { const r = await run(() => api('POST', '/admin/review/assign', {})); if (r) setMsg(`Assigned ${r.assignedTeams} submissions, ${r.perTeam} reviewers each.`) }}>Assign submissions</Button></Group>
+          <Text c="dimmed">{reviewers.error ?? (reviewers.data ? `${reviewers.data.length} reviewer${reviewers.data.length === 1 ? '' : 's'} have signed in: ${reviewers.data.map((r) => r.email).join(', ') || 'none yet'}.` : 'Loading reviewers…')} A reviewer shows up here once their account has reviewer access (set in AWS) and they have signed in. Only submissions not yet assigned are handed out.</Text>
+          <Group><Button disabled={busy || !signedIn} onClick={async () => { await reviewers.reload(); setConfirming('assign') }}>Assign submissions</Button></Group>
         </Panel>
         <Panel title="2. Select teams for round 2">
           <Group align="flex-end">
             <TextInput label="How many teams" type="number" min={1} max={500} w={150} value={count} onChange={(e) => setCount(e.target.value)} />
-            <Checkbox pb={11} label="Email every team their result" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+            <Checkbox pb={11} label="Email every scored team its result" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
           </Group>
-          <Group><Button disabled={busy || !ranked || n < 1} onClick={() => setConfirming(true)}>Select top {count}</Button></Group>
+          <Group><Button disabled={busy || !ranked || n < 1} onClick={() => void askPublish()}>Select top {count}</Button></Group>
           <Text c="dimmed">The line in the ranking below shows where the cut falls.</Text>
         </Panel>
         <Panel title={<Group justify="space-between">Ranking<Button size="sm" variant="default" leftSection={<IconRefresh size={16} />} onClick={() => void results.reload()}>Refresh</Button></Group>}>
@@ -179,13 +194,29 @@ export function AdminJudging() {
           )}
         </Panel>
       </Stack>
-      <Confirm opened={confirming} onClose={() => setConfirming(false)} title="Publish round 1 results?" action={notify ? 'Publish and email teams' : 'Publish results'} busy={busy}
+      <Confirm opened={confirming === 'assign'} onClose={() => setConfirming(null)} title="Assign submissions now?" action="Assign them" busy={busy}
+        onConfirm={async () => {
+          const r = await run(() => api('POST', '/admin/review/assign', {}))
+          setConfirming(null)
+          if (r) setMsg(`Assigned ${r.assignedTeams} submissions, ${r.perTeam} reviewers each.`)
+        }}>
+        {signedIn === 1 ? 'Only 1 reviewer has' : `${signedIn} reviewers have`} signed in. Every submission not yet assigned is shared between them. Anyone who signs in later gets none of these, and it cannot be undone.
+      </Confirm>
+      <Confirm opened={confirming === 'publish'} onClose={() => setConfirming(null)} title={published ? 'Publish the results again?' : 'Publish round 1 results?'} action={notify ? 'Publish and email teams' : 'Publish results'} busy={busy}
+        blocked={!teams.data || !!teams.error || !!results.error || losing.length > 0}
         onConfirm={async () => {
           const r = await run(() => api('POST', '/admin/results/select', { count: n, notify }))
-          setConfirming(false)
-          if (r) { setMsg(`${r.selected} teams selected, ${r.notSelected} not selected.${notify ? ' Emails queued.' : ''}`); void results.reload() }
+          setConfirming(null)
+          if (r) { setMsg(`${r.selected} teams selected, ${r.notSelected} not selected.${notify ? ' Emails queued.' : ''}`); void results.reload(); void teams.reload() }
         }}>
-        {Math.min(n, ranked)} of {ranked} scored teams will be marked as selected, and the rest as not selected. {notify ? 'Every scored team gets an email, and emails cannot be taken back.' : 'No emails will be sent, but teams see the result on their dashboard.'}
+        <Stack gap="sm">
+          <ErrorNote error={teams.error ?? results.error} />
+          {losing.length > 0 && <Note kind="bad">This would drop teams that already have a round 2 slot: {losing.map((t) => t.name).join(', ')}. Choose a higher number.</Note>}
+          {published && <Note kind="wait">Results are already published, with {selectedNow} selected. This changes the result of {changing} team{changing === 1 ? '' : 's'}.</Note>}
+          {unscored > 0 && <Note kind="wait">{unscored} submitted team{unscored === 1 ? ' has' : 's have'} no score. They get no result and no email.</Note>}
+          {partly > 0 && <Note kind="wait">{partly} team{partly === 1 ? ' is' : 's are'} still missing a review.</Note>}
+          <Text>{Math.min(n, ranked)} of {ranked} scored teams will be marked as selected, and the rest as not selected. {notify ? 'Every scored team gets an email, and emails cannot be taken back.' : 'No emails will be sent, but teams see the result on their dashboard.'}</Text>
+        </Stack>
       </Confirm>
     </>
   )
@@ -198,14 +229,19 @@ export function AdminSettings() {
   const [form, setForm] = useState<Settings | null>(null)
   const { busy, error, run } = useAction()
   const [saved, setSaved] = useState(false)
-  useEffect(() => { if (s.data) setForm(s.data) }, [s.data])
+  const [base, setBase] = useState<Settings | null>(null) // what the server has
+  const [opening, setOpening] = useState(false)
+  useUnsaved(!!form && form !== base)
+  useEffect(() => { if (s.data) { setForm(s.data); setBase(s.data) } }, [s.data])
   if (!form) return s.error ? <ErrorNote error={s.error} /> : <Loading />
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => { setSaved(false); setForm({ ...form, [k]: v }) }
+  const save = async () => { if (await run(() => api('PUT', '/admin/settings', form))) { setBase(form); setSaved(true) } }
+  const noPayment = form.feeAmount == null || (form.feeAmount > 0 && !form.paymentLink)
   const num = (k: 'maxTeamSize' | 'reviewersPerTeam' | 'holdMinutes') => ({ type: 'number', required: true, value: form[k] || '', onChange: (e: { target: { value: string } }) => set(k, Number(e.target.value)) })
   return (
     <>
       <PageHead title="Event settings">Changes apply to everyone as soon as you save.</PageHead>
-      <Stack component="form" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api('PUT', '/admin/settings', form))) setSaved(true) }}>
+      <Stack component="form" onSubmit={(e) => { e.preventDefault(); if (form.round2Open && !base?.round2Open) setOpening(true); else void save() }}>
         <Panel title="Round 1">
           <Checkbox size="md" label="Registration and submissions open" checked={form.round1Open} onChange={(e) => set('round1Open', e.target.checked)} />
           <div className="fields">
@@ -235,6 +271,13 @@ export function AdminSettings() {
         {saved && <Note kind="good">Settings saved.</Note>}
         <Group><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</Button></Group>
       </Stack>
+      <Confirm opened={opening} onClose={() => setOpening(false)} title="Open slot booking?" action="Open slot booking" busy={busy} blocked={noPayment}
+        onConfirm={async () => { await save(); setOpening(false) }}>
+        <Stack gap="sm">
+          {noPayment && <Note kind="bad">Set the fee and the payment link first. Teams start paying as soon as this opens.</Note>}
+          <Text>Selected teams can book straight away, first come, first served. Judges can no longer change their scores.</Text>
+        </Stack>
+      </Confirm>
     </>
   )
 }

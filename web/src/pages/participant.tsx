@@ -3,8 +3,9 @@ import QRCode from 'qrcode'
 import { Anchor, Button, Group, NativeSelect, Progress, Stack, Text, TextInput } from '@mantine/core'
 import { IconArrowRight, IconPlus, IconPrinter, IconRefresh } from '@tabler/icons-react'
 import { api, uploadPdf, type Me, type Member, type ProblemStatement } from '../api'
+import { useUnsaved } from '../router'
 import { useSession } from '../session'
-import { Choice, Confirm, ErrorNote, FileField, LinkButton, Loading, Note, Out, PageHead, Panel, Status, Tag, fmtDate, useAction, useLoad, useNow } from '../ui'
+import { Choice, Confirm, ErrorNote, FileField, LinkButton, Loading, Note, OpenPdf, PageHead, Panel, Status, Tag, fmtDate, useAction, useLoad, useNow } from '../ui'
 
 type StepState = 'done' | 'now' | 'stop' | ''
 function steps(me: Me): { label: string; detail: string; state: StepState }[] {
@@ -20,12 +21,15 @@ function steps(me: Me): { label: string; detail: string; state: StepState }[] {
   ]
 }
 
+/** A second payment is hard to get back, so every place that offers a new slot says this. */
+const AlreadyPaid = () => <Text mt={6}><b>Already paid? Do not pay again.</b> Hold a slot and enter the same payment ID and receipt. If the slots are full, contact the organisers.</Text>
+
 function NextStep({ me }: { me: Me }) {
   const t = me.team, r2 = t?.round2
   const step = (kind: 'good' | 'wait' | 'bad' | undefined, text: string, action?: [string, string]) => (
     <Note kind={kind}><Stack gap="sm" align="flex-start"><Text>{text}</Text>{action && <LinkButton href={action[1]} rightSection={<IconArrowRight size={18} />}>{action[0]}</LinkButton>}</Stack></Note>
   )
-  if (!t) return me.settings.round1Open ? step(undefined, 'Start by registering your team.', ['Register your team', '#/team']) : step('bad', 'Registration has closed.')
+  if (!t) return me.settings.round1Open ? step(undefined, "Start by registering your team. Only the team lead does this, so if yours already has, you're done. Reviewers and volunteers: ask the organisers to turn on your access.", ['Register your team', '#/team']) : step('bad', 'Registration has closed.')
   if (!me.submission) return me.settings.round1Open
     ? step(undefined, 'Submit your round 1 project: a video, your GitHub repo and a short PPT.', ['Submit your project', '#/submit'])
     : step('bad', 'Round 1 closed before your team submitted.')
@@ -70,6 +74,8 @@ const emptyMember = (): Member => ({ name: '', email: '', phone: '', college: ''
 
 export function TeamPage() {
   const { me, refreshMe } = useSession()
+  const [touched, setTouched] = useState(false)
+  useUnsaved(touched)
   const [name, setName] = useState('')
   const [members, setMembers] = useState<Member[]>([])
   const { busy, error, run } = useAction()
@@ -80,6 +86,7 @@ export function TeamPage() {
     setMembers(me.team?.members ?? [{ ...emptyMember(), email: me.user.email }])
   }, [me?.team?.teamId])
   if (!me) return <Loading />
+  const edited = () => { setSaved(false); setTouched(true) }
   const locked = !me.settings.round1Open
   const max = me.settings.maxTeamSize
   const set = (i: number, k: keyof Member, v: string) => setMembers((m) => m.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
@@ -88,7 +95,7 @@ export function TeamPage() {
     e.preventDefault()
     setSaved(false)
     const ok = await run(() => api(me!.team ? 'PATCH' : 'POST', me!.team ? '/teams/me' : '/teams', { name, members }))
-    if (ok) { await refreshMe(); setSaved(true) }
+    if (ok) { await refreshMe(); setSaved(true); setTouched(false) }
   }
 
   return (
@@ -96,11 +103,11 @@ export function TeamPage() {
       <PageHead title={me.team ? 'Your team' : 'Register your team'}>
         {locked ? 'Team details are locked now that round 1 has closed.' : `Up to ${max} members. The first member is the team lead and gets all emails.`}
       </PageHead>
-      <Stack component="form" onSubmit={save}>
+      <Stack component="form" onSubmit={save} onChange={edited}>
         <Panel><TextInput label="Team name" required maxLength={60} value={name} disabled={locked} onChange={(e) => setName(e.target.value)} /></Panel>
         {members.map((m, i) => (
           <Panel key={i} aria-label={`Member ${i + 1}`} title={<Group justify="space-between">{i === 0 ? 'Team lead' : `Member ${i + 1}`}
-            {i > 0 && !locked && <Button size="compact-sm" variant="subtle" color="coral" onClick={() => setMembers((x) => x.filter((_, j) => j !== i))}>Remove</Button>}</Group>}>
+            {i > 0 && !locked && <Button size="compact-sm" variant="subtle" color="coral" onClick={() => { edited(); setMembers((x) => x.filter((_, j) => j !== i)) }}>Remove</Button>}</Group>}>
             <div className="fields">
               <TextInput label="Full name" required maxLength={80} value={m.name} disabled={locked} onChange={(e) => set(i, 'name', e.target.value)} />
               <TextInput label="Email" required type="email" value={m.email} disabled={locked} onChange={(e) => set(i, 'email', e.target.value)} />
@@ -117,7 +124,7 @@ export function TeamPage() {
         {!locked && (
           <Group>
             <Button type="submit" disabled={busy}>{busy ? 'Saving…' : me.team ? 'Save team' : 'Register team'}</Button>
-            {members.length < max && <Button variant="default" leftSection={<IconPlus size={18} />} onClick={() => setMembers((x) => [...x, { ...emptyMember(), college: x[0]?.college ?? '' }])}>Add a member</Button>}
+            {members.length < max && <Button variant="default" leftSection={<IconPlus size={18} />} onClick={() => { edited(); setMembers((x) => [...x, { ...emptyMember(), college: x[0]?.college ?? '' }]) }}>Add a member</Button>}
           </Group>
         )}
       </Stack>
@@ -130,6 +137,8 @@ export function SubmitPage() {
   const ps = useLoad(() => api<ProblemStatement[]>('GET', '/problem-statements'))
   const current = useLoad(() => (me?.submission ? api('GET', '/submissions/me') : Promise.resolve(null)), [me?.submission?.updatedAt])
   const [form, setForm] = useState({ problemStatementId: '', videoUrl: '', repoUrl: '', deployedUrl: '' })
+  const [touched, setTouched] = useState(false)
+  useUnsaved(touched)
   const [file, setFile] = useState<File | null>(null)
   const { busy, error, run } = useAction()
   const [saved, setSaved] = useState(false)
@@ -149,7 +158,7 @@ export function SubmitPage() {
       if (!pptKey) throw new Error('Add your PPT as a PDF')
       return api('PUT', '/submissions/me', { ...form, pptKey })
     })
-    if (ok) { setFile(null); await refreshMe(); setSaved(true) }
+    if (ok) { setFile(null); await refreshMe(); setSaved(true); setTouched(false) }
   }
   const f = (k: keyof typeof form) => ({ value: form[k], disabled: locked, onChange: (e: { target: { value: string } }) => setForm((x) => ({ ...x, [k]: e.target.value })) })
 
@@ -158,7 +167,7 @@ export function SubmitPage() {
       <PageHead title="Submit your project">
         {locked ? 'Round 1 is closed. This is what your team submitted.' : `You can change your submission until ${me.settings.round1Deadline ? fmtDate(me.settings.round1Deadline) : 'round 1 closes'}. The latest version is judged.`}
       </PageHead>
-      <Stack component="form" onSubmit={save}>
+      <Stack component="form" onSubmit={save} onChange={() => { setSaved(false); setTouched(true) }} onDrop={() => { setSaved(false); setTouched(true) }}>
         <Panel title="Problem statement">
           {ps.loading ? <Loading /> : <ErrorNote error={ps.error} />}
           <Stack gap="xs" role="radiogroup" aria-label="Problem statement">
@@ -174,7 +183,7 @@ export function SubmitPage() {
           <TextInput label="GitHub repository" description="Public, or add the judges as collaborators." type="url" required placeholder="https://github.com/your-team/project" {...f('repoUrl')} />
           <TextInput label="Live link (optional)" description="If your project is deployed, judges can try it." type="url" placeholder="https://…" {...f('deployedUrl')} />
           <FileField label="Presentation (PDF, up to 10 MB)" hint={me.submission ? 'Choose a file only if you want to replace the current one.' : 'Export your slides as PDF.'} file={file} onFile={setFile} disabled={locked} />
-          {current.data?.pptUrl && <Text><Out href={current.data.pptUrl}>View the PPT you submitted</Out></Text>}
+          {current.data?.pptUrl && <OpenPdf link={async () => (await api<{ pptUrl: string }>('GET', '/submissions/me')).pptUrl}>View the PPT you submitted</OpenPdf>}
         </Panel>
         <ErrorNote error={error} />
         {saved && <Note kind="good">Submission saved. You can update it until round 1 closes.</Note>}
@@ -223,6 +232,7 @@ export function Round2Page() {
             <Text c="dimmed">{left ? 'Time left on your hold' : 'Your hold has ended. Checking your slot…'}</Text>
           </Panel>
           <Panel title="1. Pay the fee">
+            <Text><b>Already paid in an earlier try? Do not pay again.</b> Go to step 2 and enter that payment ID and receipt.</Text>
             <Text>Pay {me.settings.feeAmount != null ? <b>₹{me.settings.feeAmount}</b> : 'the fee'} using the college payment page. Use the team lead's email so the receipt reaches you.</Text>
             {me.settings.paymentLink ? <Group><LinkButton href={me.settings.paymentLink} target="_blank" rel="noreferrer">Open the payment page</LinkButton></Group> : <Note kind="wait">The payment link has not been set yet. Ask the organisers.</Note>}
           </Panel>
@@ -266,8 +276,8 @@ export function Round2Page() {
         if (ok) await refreshMe()
         else void list.reload()
       }}>
-        {team.round2 === 'rejected' && <Note kind="bad">Your last payment was rejected: {team.rejectionReason}. You can book again.</Note>}
-        {team.round2 === 'released' && <Note kind="wait">Your previous hold ended without a confirmed payment. Pick again if slots are left.</Note>}
+        {team.round2 === 'rejected' && <Note kind="bad">Your last payment was rejected: {team.rejectionReason}. You can book again.<AlreadyPaid /></Note>}
+        {team.round2 === 'released' && <Note kind="wait">Your previous hold ended without a confirmed payment. Pick again if slots are left.<AlreadyPaid /></Note>}
         <Panel>
           {list.loading && !list.data ? <Loading /> : <ErrorNote error={list.error} />}
           <Stack gap="xs" role="radiogroup" aria-label="Problem statement">
@@ -281,7 +291,7 @@ export function Round2Page() {
         <ErrorNote error={error} />
         <Group>
           <Button type="submit" disabled={!pick || busy || !me.settings.round2Open}>{busy ? 'Holding…' : 'Hold this slot and pay'}</Button>
-          <Button variant="default" leftSection={<IconRefresh size={18} />} onClick={() => void list.reload()}>Refresh slots</Button>
+          <Button variant="default" leftSection={<IconRefresh size={18} />} onClick={() => { void refreshMe(); void list.reload() }}>Refresh slots</Button>
         </Group>
       </Stack>
     </>

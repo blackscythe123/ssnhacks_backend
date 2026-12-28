@@ -21,3 +21,6 @@ Each locked decision has a test or check that fails the build if it is broken.
 - The dashboard uses Mantine, with our colours and fonts in `web/src/theme.ts`. Light or dark follows the device until someone picks one.
 - Every main screen must pass the automatic WCAG AA check in both themes. `web/e2e/event.spec.ts` fails if one does not.
 - Publishing round 1 results asks for a second yes, because the emails cannot be taken back.
+- Plain black, white and grey. Only status labels have a colour.
+- Money, slot and score mistakes the two EGM reviews found are locked in by `web/e2e/safety.spec.ts`.
+- Not built yet: accepting a late payment, asking for a new receipt without losing the slot, and checking a team in by name.
