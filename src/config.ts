@@ -13,6 +13,8 @@ export const config = {
   // Signs QR tickets and local file links. Must be set (long and random) outside local.
   signingSecret: process.env.SIGNING_SECRET ?? (stage === 'local' ? 'local-only-not-secret' : ''),
   emailFrom: process.env.EMAIL_FROM ?? '',
+  /** Links and the logo in emails point here. */
+  dashboardUrl: process.env.DASHBOARD_URL ?? 'http://localhost:5173',
   publicApiUrl: process.env.PUBLIC_API_URL ?? 'http://localhost:3000',
   localFilesDir: process.env.LOCAL_FILES_DIR ?? '.local-files',
 } as const

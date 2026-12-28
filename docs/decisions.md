@@ -25,4 +25,5 @@ Each locked decision has a test or check that fails the build if it is broken.
 - Money, slot and score mistakes the two EGM reviews found are locked in by `web/e2e/safety.spec.ts`.
 - After the pay timer ends, the slot is kept 5 more minutes for the receipt. A team that paid but lost its slot sends its payment for any free slot, and is never asked to pay again. Slots are never oversold. Guarded by `test/flow.test.ts`.
 - A volunteer can ask for a new receipt. The team keeps its slot until someone approves or rejects it.
+- Emails share one black and white design in `src/lib/email-template.ts`, always with a plain text copy. `test/email.test.ts` guards it.
 - Not built yet: checking a team in by name.

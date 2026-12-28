@@ -1,8 +1,9 @@
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2'
 import { config } from '../config.js'
+import { renderEmail, type Message } from './email-template.js'
 
-export interface Email { to: string; subject: string; text: string }
+export interface Email extends Message { to: string; subject: string }
 
 /** Local runs keep emails here (and log them) instead of sending. */
 export const localOutbox: Email[] = []
@@ -34,9 +35,10 @@ export async function queueEmails(emails: Email[]) {
 
 const sendOne = async (e: Email) => {
   ses ??= new SESv2Client({ region: config.region })
+  const { html, text } = renderEmail(e, config.dashboardUrl)
   await ses.send(new SendEmailCommand({
-    FromEmailAddress: config.emailFrom, Destination: { ToAddresses: [e.to] },
-    Content: { Simple: { Subject: { Data: e.subject }, Body: { Text: { Data: e.text } } } },
+    FromEmailAddress: `SSN Hacks <${config.emailFrom}>`, Destination: { ToAddresses: [e.to] },
+    Content: { Simple: { Subject: { Data: e.subject, Charset: 'UTF-8' }, Body: { Html: { Data: html, Charset: 'UTF-8' }, Text: { Data: text, Charset: 'UTF-8' } } } },
   }))
 }
 

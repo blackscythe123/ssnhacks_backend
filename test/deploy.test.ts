@@ -39,7 +39,7 @@ describe('aws template', () => {
 describe('bulk email', () => {
   it('one_bad_address_does_not_stop_the_rest', async () => {
     const got: string[] = []
-    const list = Array.from({ length: 25 }, (_, i) => ({ to: `t${i}`, subject: 's', text: 'x' }))
+    const list = Array.from({ length: 25 }, (_, i) => ({ to: `t${i}`, subject: 's', heading: 'h', body: ['x'] }))
     const r = await deliverEmails(list, async (e) => { if (e.to === 't3') throw new Error('bounced'); got.push(e.to) }, 0)
     expect(r).toEqual({ sent: 24, failed: 1 })
     expect(got).toHaveLength(24)
