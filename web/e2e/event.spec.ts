@@ -1,10 +1,23 @@
+import { readFile } from 'node:fs/promises'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 
 // One test walks the whole event, in order, through the real UI:
 // admin setup -> two teams register and submit -> two judges score ->
 // admin selects -> round 2 slot + payment -> volunteer approves -> ticket -> check-in.
 const fx = (f: string) => `e2e/fixtures/${f}`
-const shot = (page: Page, name: string) => page.screenshot({ path: `e2e/shots/${name}.png`, fullPage: true })
+/** Screenshot in both themes, and check each one is readable and labelled (WCAG AA). */
+async function shot(page: Page, name: string) {
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
+    await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme)
+    await page.waitForTimeout(250) // let colour transitions finish before measuring contrast
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).exclude('iframe').analyze()
+    const problems = violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target} ${n.failureSummary?.split('\n')[1]?.trim()}`))
+    expect.soft(problems, `${name} ${scheme}`).toEqual([])
+    await page.screenshot({ path: `e2e/shots/${name}-${scheme}.png`, fullPage: true })
+  }
+}
 
 async function signInAs(page: Page, who: string) {
   await page.goto('/#/login')
@@ -33,7 +46,10 @@ async function registerTeam(page: Page, name: string, lead: string) {
 }
 
 test('the whole event works through the dashboard', async ({ page, browser }) => {
+  test.setTimeout(150_000) // about 40 screens are also checked for accessibility
   // ---- admin sets up the event ----
+  await page.goto('/#/login')
+  await shot(page, '00-login')
   await signInAs(page, 'Admin')
   await expect(page.getByRole('heading', { name: 'Teams' })).toBeVisible()
   await page.getByRole('link', { name: 'Settings' }).click()
@@ -41,9 +57,11 @@ test('the whole event works through the dashboard', async ({ page, browser }) =>
   await page.getByLabel('Payment link').fill('https://rzp.io/l/ssnhacks-test')
   await page.getByRole('button', { name: 'Save settings' }).click()
   await expect(page.getByText('Settings saved.')).toBeVisible()
+  await shot(page, '01-admin-settings')
 
   await page.getByRole('link', { name: 'Problem statements' }).click()
   for (const [id, title, domain, cap] of [['IOT-01', 'Smart campus energy', 'IoT', '1'], ['AI-01', 'Clinic queue predictor', 'AI', '3']]) {
+    await page.getByRole('button', { name: 'New problem statement' }).click()
     await page.getByLabel('ID').fill(id!)
     await page.getByLabel('Domain').fill(domain!)
     await page.getByLabel('Round 2 slots').fill(cap!)
@@ -110,12 +128,28 @@ test('the whole event works through the dashboard', async ({ page, browser }) =>
       await expect(page.getByRole('link', { name: 'Watch the demo video' })).toBeVisible()
       const boxes = page.getByRole('spinbutton')
       for (let i = 0; i < 4; i++) await boxes.nth(i).fill(sheet[team]![i]!)
-      if (who === 'Reviewer' && team === 'Team Nimbus') await shot(page, '04-reviewer-scoring')
+      await expect(page.getByText(`Total${sheet[team]!.reduce((a, x) => a + Number(x), 0)}of 40`)).toBeVisible()
+      if (who === 'Reviewer' && team === 'Team Nimbus') {
+        await expect(page.getByText('This browser cannot show PDFs inside the page.')).toBeVisible() // the test browser has no PDF viewer, like most phones
+        await page.evaluate(() => Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true }))
+        await page.getByRole('tab', { name: 'Demo video' }).click()
+        await expect(page.getByTitle('Demo video from Team Nimbus')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/nimbus123')
+        await page.getByRole('tab', { name: 'Presentation' }).click()
+        await expect(page.getByTitle('Presentation from Team Nimbus')).toHaveAttribute('src', /local-files/)
+        await shot(page, '04-reviewer-scoring')
+      }
       await page.getByRole('button', { name: 'Save score' }).click()
       await expect(page.getByText('Score saved.')).toBeVisible()
+      if (team === 'Team Nimbus') await expect(page.getByRole('link', { name: 'Next: Team Comet' })).toBeVisible()
+      else await expect(page.getByText('That was the last one.')).toBeVisible()
       await page.getByRole('link', { name: 'Back to list' }).click()
     }
     await expect(page.getByText('2 of 2 scored.')).toBeVisible()
+    await page.getByText('To score 0').click()
+    await expect(page.getByText('You have scored everything.')).toBeVisible()
+    await page.getByText('Scored 2', { exact: true }).click()
+    await expect(page.getByRole('link', { name: 'Team Comet' })).toBeVisible()
+    if (who === 'Reviewer') await shot(page, '04-reviewer-list')
   }
 
   // ---- admin ranks, selects the top 1, opens round 2 ----
@@ -125,6 +159,10 @@ test('the whole event works through the dashboard', async ({ page, browser }) =>
   await expect(firstRow).toContainText('Team Nimbus')
   await page.getByLabel('How many teams').fill('1')
   await page.getByRole('button', { name: 'Select top 1' }).click()
+  // Results go out by email, so nothing is published before a second yes.
+  await expect(page.getByText('emails cannot be taken back')).toBeVisible()
+  await expect(page.getByText('Emails queued')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Publish and email teams' }).click()
   await expect(page.getByText('1 teams selected, 1 not selected. Emails queued.')).toBeVisible()
   await shot(page, '05-admin-results')
   await page.getByRole('link', { name: 'Settings' }).click()
@@ -188,13 +226,34 @@ test('the whole event works through the dashboard', async ({ page, browser }) =>
 
   // ---- admin sees the final state ----
   await signInAs(page, 'Admin')
-  await expect(page.getByText('2 registered, 2 submitted, 1 selected, 1 confirmed, 1 checked in.')).toBeVisible()
+  for (const t of ['Registered 2', 'Submitted 2', 'Selected 1', 'Confirmed 1', 'Checked in 1']) await expect(page.getByRole('radiogroup').getByText(t, { exact: true })).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download CSV' }).click()
+  const csv = await readFile(await (await download).path(), 'utf8')
+  expect(csv).toContain('Team Nimbus')
+  expect(csv.trim().split('\n')).toHaveLength(3)
   await shot(page, '09-admin-teams')
+  await page.getByRole('button', { name: 'Team Nimbus' }).click()
+  await expect(page.getByRole('dialog').getByText('Asha Kumar Jr')).toBeVisible()
+  await shot(page, '09-admin-team-open')
 
   // ---- phone layout ----
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: 'http://localhost:5174' })
+  const phone = await mobile.newPage()
   await signInAs(phone, 'Participant (team lead)')
   await expect(phone.getByText("You're in.")).toBeVisible()
   await shot(phone, '10-phone-overview')
-  await phone.close()
+  await phone.getByRole('button', { name: 'Open menu' }).click()
+  await phone.getByRole('link', { name: 'Team', exact: true }).click()
+  await expect(phone.getByRole('heading', { name: 'Your team' })).toBeVisible()
+  await expect(phone.getByRole('link', { name: 'Team', exact: true })).not.toBeInViewport()
+  for (const [who, path] of [['Participant (team lead)', '/team'], ['Admin', '/admin/teams'], ['Admin', '/admin/judging'], ['Volunteer', '/checkin'], ['Reviewer', '/review']] as const) {
+    await signInAs(phone, who)
+    await expect(phone.getByRole('button', { name: 'Your account' })).toBeVisible()
+    await phone.goto(`/#${path}`)
+    await expect(phone.getByRole('heading', { level: 1 })).toBeVisible()
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${path} scrolls sideways`).toBeLessThanOrEqual(0)
+    await shot(phone, `11-phone${path.replaceAll('/', '-')}`)
+  }
+  await mobile.close()
 })

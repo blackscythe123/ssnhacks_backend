@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
+import { Anchor, Button, Group, NativeSelect, Progress, Stack, Text, TextInput } from '@mantine/core'
+import { IconArrowRight, IconPlus, IconPrinter, IconRefresh } from '@tabler/icons-react'
 import { api, uploadPdf, type Me, type Member, type ProblemStatement } from '../api'
-import { go } from '../router'
 import { useSession } from '../session'
-import { ErrorNote, Field, Loading, Note, PageHead, Status, fmtDate, useAction, useLoad, useNow } from '../ui'
+import { Choice, Confirm, ErrorNote, FileField, LinkButton, Loading, Note, Out, PageHead, Panel, Status, Tag, fmtDate, useAction, useLoad, useNow } from '../ui'
 
 type StepState = 'done' | 'now' | 'stop' | ''
 function steps(me: Me): { label: string; detail: string; state: StepState }[] {
@@ -21,21 +22,22 @@ function steps(me: Me): { label: string; detail: string; state: StepState }[] {
 
 function NextStep({ me }: { me: Me }) {
   const t = me.team, r2 = t?.round2
-  if (!t) return me.settings.round1Open
-    ? <Note>Start by registering your team. <a href="#/team">Register your team</a></Note>
-    : <Note kind="bad">Registration has closed.</Note>
+  const step = (kind: 'good' | 'wait' | 'bad' | undefined, text: string, action?: [string, string]) => (
+    <Note kind={kind}><Stack gap="sm" align="flex-start"><Text>{text}</Text>{action && <LinkButton href={action[1]} rightSection={<IconArrowRight size={18} />}>{action[0]}</LinkButton>}</Stack></Note>
+  )
+  if (!t) return me.settings.round1Open ? step(undefined, 'Start by registering your team.', ['Register your team', '#/team']) : step('bad', 'Registration has closed.')
   if (!me.submission) return me.settings.round1Open
-    ? <Note>Submit your round 1 project: a video, your GitHub repo and a short PPT. <a href="#/submit">Submit your project</a></Note>
-    : <Note kind="bad">Round 1 closed before your team submitted.</Note>
-  if (t.round1Result === 'pending') return <Note kind="wait">Your project is with the judges. Results come by email and show up here.</Note>
-  if (t.round1Result === 'not_selected') return <Note kind="bad">Your team was not selected for round 2. Thank you for building with us.</Note>
-  if (r2 === 'confirmed') return <Note kind="good">You're in. Show your QR ticket at the venue. <a href="#/ticket">Open your ticket</a></Note>
-  if (r2 === 'pending_verification') return <Note kind="wait">Your payment is being checked by a volunteer. Your slot stays reserved meanwhile.</Note>
-  if (r2 === 'rejected') return <Note kind="bad">Your payment could not be verified: {t.rejectionReason}. <a href="#/round2">Book a slot again</a></Note>
-  if (r2 === 'held') return <Note kind="wait">You have a slot on hold. Finish paying before the timer runs out. <a href="#/round2">Go to round 2</a></Note>
+    ? step(undefined, 'Submit your round 1 project: a video, your GitHub repo and a short PPT.', ['Submit your project', '#/submit'])
+    : step('bad', 'Round 1 closed before your team submitted.')
+  if (t.round1Result === 'pending') return step('wait', 'Your project is with the judges. Results come by email and show up here.')
+  if (t.round1Result === 'not_selected') return step('bad', 'Your team was not selected for round 2. Thank you for building with us.')
+  if (r2 === 'confirmed') return step('good', "You're in. Show your QR ticket at the venue.", ['Open your ticket', '#/ticket'])
+  if (r2 === 'pending_verification') return step('wait', 'Your payment is being checked by a volunteer. Your slot stays reserved meanwhile.')
+  if (r2 === 'rejected') return step('bad', `Your payment could not be verified: ${t.rejectionReason}.`, ['Book a slot again', '#/round2'])
+  if (r2 === 'held') return step('wait', 'You have a slot on hold. Finish paying before the timer runs out.', ['Finish paying', '#/round2'])
   return me.settings.round2Open
-    ? <Note kind="good">You're through to round 2! Pick your problem statement and pay the fee. <a href="#/round2">Pick a problem statement</a></Note>
-    : <Note kind="good">You're through to round 2! Slot booking opens soon. We'll email you.</Note>
+    ? step('good', "You're through to round 2! Pick your problem statement and pay the fee.", ['Pick a problem statement', '#/round2'])
+    : step('good', "You're through to round 2! Slot booking opens soon. We'll email you.")
 }
 
 export function Overview() {
@@ -46,14 +48,20 @@ export function Overview() {
       <PageHead title={me.team ? me.team.name : 'Welcome'}>
         {me.settings.round1Deadline && me.settings.round1Open ? `Round 1 closes ${fmtDate(me.settings.round1Deadline)}.` : 'Your progress through SSN Hacks.'}
       </PageHead>
-      <div className="stack">
-        <section className="panel" aria-label="Your progress">
+      <Stack>
+        <NextStep me={me} />
+        <Panel aria-label="Your progress">
           <ol className="journey">
             {steps(me).map((s) => <li key={s.label} className={s.state} aria-current={s.state === 'now' ? 'step' : undefined}><b>{s.label}</b>{s.detail}</li>)}
           </ol>
-        </section>
-        <NextStep me={me} />
-      </div>
+        </Panel>
+        {me.team && (
+          <Panel title="Your team">
+            <dl className="facts">{me.team.members.map((m, i) => <Fragment key={i}><dt>{i === 0 ? 'Team lead' : `Member ${i + 1}`}</dt><dd>{m.name}, {m.email}</dd></Fragment>)}</dl>
+            <Group gap="lg"><Status value={me.team.round1Result} />{me.settings.round1Open && <Anchor href="#/team">Edit team</Anchor>}{me.submission && me.settings.round1Open && <Anchor href="#/submit">Edit submission</Anchor>}</Group>
+          </Panel>
+        )}
+      </Stack>
     </>
   )
 }
@@ -88,36 +96,31 @@ export function TeamPage() {
       <PageHead title={me.team ? 'Your team' : 'Register your team'}>
         {locked ? 'Team details are locked now that round 1 has closed.' : `Up to ${max} members. The first member is the team lead and gets all emails.`}
       </PageHead>
-      <form className="stack" onSubmit={save}>
-        <section className="panel">
-          <Field label="Team name"><input required maxLength={60} value={name} disabled={locked} onChange={(e) => setName(e.target.value)} /></Field>
-        </section>
+      <Stack component="form" onSubmit={save}>
+        <Panel><TextInput label="Team name" required maxLength={60} value={name} disabled={locked} onChange={(e) => setName(e.target.value)} /></Panel>
         {members.map((m, i) => (
-          <section className="panel" key={i} aria-label={`Member ${i + 1}`}>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <h2>{i === 0 ? 'Team lead' : `Member ${i + 1}`}</h2>
-              {i > 0 && !locked && <button type="button" className="linkish" onClick={() => setMembers((x) => x.filter((_, j) => j !== i))}>Remove</button>}
-            </div>
-            <div className="split">
-              <Field label="Full name"><input required maxLength={80} value={m.name} disabled={locked} onChange={(e) => set(i, 'name', e.target.value)} /></Field>
-              <Field label="Email"><input required type="email" value={m.email} disabled={locked} onChange={(e) => set(i, 'email', e.target.value)} /></Field>
-              <Field label="Phone" hint="10 digits, or with +91"><input required inputMode="tel" pattern="\+?[0-9 ]{10,15}" value={m.phone} disabled={locked} onChange={(e) => set(i, 'phone', e.target.value)} /></Field>
-              <Field label="College"><input required maxLength={120} value={m.college} disabled={locked} onChange={(e) => set(i, 'college', e.target.value)} /></Field>
-              <Field label="Year of study"><select required value={m.year} disabled={locked} onChange={(e) => set(i, 'year', e.target.value)}>
+          <Panel key={i} aria-label={`Member ${i + 1}`} title={<Group justify="space-between">{i === 0 ? 'Team lead' : `Member ${i + 1}`}
+            {i > 0 && !locked && <Button size="compact-sm" variant="subtle" color="coral" onClick={() => setMembers((x) => x.filter((_, j) => j !== i))}>Remove</Button>}</Group>}>
+            <div className="fields">
+              <TextInput label="Full name" required maxLength={80} value={m.name} disabled={locked} onChange={(e) => set(i, 'name', e.target.value)} />
+              <TextInput label="Email" required type="email" value={m.email} disabled={locked} onChange={(e) => set(i, 'email', e.target.value)} />
+              <TextInput label="Phone" description="10 digits, or with +91" required inputMode="tel" pattern="\+?[0-9 ]{10,15}" value={m.phone} disabled={locked} onChange={(e) => set(i, 'phone', e.target.value)} />
+              <TextInput label="College" required maxLength={120} value={m.college} disabled={locked} onChange={(e) => set(i, 'college', e.target.value)} />
+              <NativeSelect label="Year of study" required value={m.year} disabled={locked} onChange={(e) => set(i, 'year', e.target.value)}>
                 <option value="">Choose</option>{['1', '2', '3', '4', '5', 'PG'].map((y) => <option key={y} value={y}>{y === 'PG' ? 'Postgraduate' : `Year ${y}`}</option>)}
-              </select></Field>
+              </NativeSelect>
             </div>
-          </section>
+          </Panel>
         ))}
-        {!locked && (
-          <div className="row">
-            {members.length < max && <button type="button" className="btn quiet" onClick={() => setMembers((x) => [...x, emptyMember()])}>Add a member</button>}
-            <button className="btn" disabled={busy}>{busy ? 'Saving…' : me.team ? 'Save team' : 'Register team'}</button>
-          </div>
-        )}
         <ErrorNote error={error} />
-        {saved && <Note kind="good">Team saved. Next: <a href="#/submit">submit your project</a>.</Note>}
-      </form>
+        {saved && <Note kind="good">Team saved. Next: <Anchor href="#/submit">submit your project</Anchor>.</Note>}
+        {!locked && (
+          <Group>
+            <Button type="submit" disabled={busy}>{busy ? 'Saving…' : me.team ? 'Save team' : 'Register team'}</Button>
+            {members.length < max && <Button variant="default" leftSection={<IconPlus size={18} />} onClick={() => setMembers((x) => [...x, { ...emptyMember(), college: x[0]?.college ?? '' }])}>Add a member</Button>}
+          </Group>
+        )}
+      </Stack>
     </>
   )
 }
@@ -135,7 +138,7 @@ export function SubmitPage() {
     if (s) setForm({ problemStatementId: s.problemStatementId, videoUrl: s.videoUrl, repoUrl: s.repoUrl, deployedUrl: s.deployedUrl ?? '' })
   }, [me?.submission?.updatedAt])
   if (!me) return <Loading />
-  if (!me.team) return <><PageHead title="Submit your project" /><Note>Register your team first. <a href="#/team">Register your team</a></Note></>
+  if (!me.team) return <><PageHead title="Submit your project" /><Note>Register your team first. <Anchor href="#/team">Register your team</Anchor></Note></>
   const locked = !me.settings.round1Open
 
   async function save(e: FormEvent) {
@@ -155,41 +158,28 @@ export function SubmitPage() {
       <PageHead title="Submit your project">
         {locked ? 'Round 1 is closed. This is what your team submitted.' : `You can change your submission until ${me.settings.round1Deadline ? fmtDate(me.settings.round1Deadline) : 'round 1 closes'}. The latest version is judged.`}
       </PageHead>
-      <form className="stack" onSubmit={save}>
-        <section className="panel">
-          <h2>Problem statement</h2>
+      <Stack component="form" onSubmit={save}>
+        <Panel title="Problem statement">
           {ps.loading ? <Loading /> : <ErrorNote error={ps.error} />}
-          <div className="ps-list" role="radiogroup">
+          <Stack gap="xs" role="radiogroup" aria-label="Problem statement">
             {ps.data?.map((p) => (
-              <label key={p.psId} className="ps-option">
-                <input type="radio" name="ps" required value={p.psId} checked={form.problemStatementId === p.psId} disabled={locked} onChange={() => setForm((x) => ({ ...x, problemStatementId: p.psId }))} />
-                <span><b>{p.title}</b><br /><span className="small muted">{p.brief}</span></span>
-                <span className="tag">{p.domain}</span>
-              </label>
+              <Choice key={p.psId} name="ps" required value={p.psId} title={p.title} detail={p.brief} tag={<Tag>{p.domain}</Tag>} disabled={locked}
+                checked={form.problemStatementId === p.psId} onPick={() => setForm((x) => ({ ...x, problemStatementId: p.psId }))} />
             ))}
-            {ps.data?.length === 0 && <p className="muted">Problem statements are not published yet. Check back soon.</p>}
-          </div>
-        </section>
-        <section className="panel">
-          <h2>Your work</h2>
-          <Field label={<><b>Demo video</b> (required)</>} hint="A YouTube link (unlisted is fine) or a Google Drive link anyone can view. Up to 3 minutes is ideal.">
-            <input type="url" required placeholder="https://youtu.be/…" {...f('videoUrl')} />
-          </Field>
-          <Field label={<><b>GitHub repository</b> (required)</>} hint="Public, or add the judges as collaborators.">
-            <input type="url" required placeholder="https://github.com/your-team/project" {...f('repoUrl')} />
-          </Field>
-          <Field label={<><b>Live link</b> (optional)</>} hint="If your project is deployed, judges can try it.">
-            <input type="url" placeholder="https://…" {...f('deployedUrl')} />
-          </Field>
-          <Field label={<><b>Presentation</b> (required, PDF, up to 10 MB)</>} hint={me.submission ? 'Choose a file only if you want to replace the current one.' : 'Export your slides as PDF.'}>
-            <input type="file" accept="application/pdf,.pdf" disabled={locked} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </Field>
-          {current.data?.pptUrl && <p className="small"><a href={current.data.pptUrl} target="_blank" rel="noreferrer">View the PPT you submitted</a></p>}
-        </section>
-        {!locked && <div className="row"><button className="btn" disabled={busy}>{busy ? 'Saving…' : me.submission ? 'Update submission' : 'Submit project'}</button></div>}
+          </Stack>
+          {ps.data?.length === 0 && <Text c="dimmed">Problem statements are not published yet. Check back soon.</Text>}
+        </Panel>
+        <Panel title="Your work">
+          <TextInput label="Demo video" description="A YouTube link (unlisted is fine) or a Google Drive link anyone can view. Up to 3 minutes is ideal." type="url" required placeholder="https://youtu.be/…" {...f('videoUrl')} />
+          <TextInput label="GitHub repository" description="Public, or add the judges as collaborators." type="url" required placeholder="https://github.com/your-team/project" {...f('repoUrl')} />
+          <TextInput label="Live link (optional)" description="If your project is deployed, judges can try it." type="url" placeholder="https://…" {...f('deployedUrl')} />
+          <FileField label="Presentation (PDF, up to 10 MB)" hint={me.submission ? 'Choose a file only if you want to replace the current one.' : 'Export your slides as PDF.'} file={file} onFile={setFile} disabled={locked} />
+          {current.data?.pptUrl && <Text><Out href={current.data.pptUrl}>View the PPT you submitted</Out></Text>}
+        </Panel>
         <ErrorNote error={error} />
         {saved && <Note kind="good">Submission saved. You can update it until round 1 closes.</Note>}
-      </form>
+        {!locked && <Group><Button type="submit" disabled={busy}>{busy ? 'Saving…' : me.submission ? 'Update submission' : 'Submit project'}</Button></Group>}
+      </Stack>
     </>
   )
 }
@@ -201,7 +191,15 @@ export function Round2Page() {
   const [paymentId, setPaymentId] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const { busy, error, run } = useAction()
+  const [leaving, setLeaving] = useState(false)
   const now = useNow()
+  const expired = me?.hold?.state === 'held' && me.hold.expiresAt <= now
+  useEffect(() => {
+    // Timer ran out on screen: the server releases the slot, so keep asking until it shows.
+    if (!expired) return
+    const t = setInterval(() => { void refreshMe(); void list.reload() }, 3000)
+    return () => clearInterval(t)
+  }, [expired])
   if (!me) return <Loading />
   const team = me.team
   if (team?.round1Result !== 'selected') return <><PageHead title="Round 2" /><Note>Round 2 is for the teams selected in round 1.</Note></>
@@ -210,47 +208,49 @@ export function Round2Page() {
   const mm = String(Math.floor(left / 60000)).padStart(2, '0'), ss = String(Math.floor((left % 60000) / 1000)).padStart(2, '0')
   const title = (id?: string) => list.data?.find((p) => p.psId === id)?.title ?? id
 
-  if (hold?.state === 'held' && left === 0) {
-    // Timer ran out on screen: the server releases the slot; refresh to show it.
-    setTimeout(() => { void refreshMe(); void list.reload() }, 1500)
-  }
 
-  if (team.round2 === 'confirmed') return <><PageHead title="Round 2" /><Note kind="good">Your slot for <b>{title(team.round2Ps)}</b> is confirmed. <a href="#/ticket">Open your ticket</a></Note></>
+  if (team.round2 === 'confirmed') return <><PageHead title="Round 2" /><Note kind="good">Your slot for <b>{title(team.round2Ps)}</b> is confirmed. <Anchor href="#/ticket">Open your ticket</Anchor></Note></>
   if (team.round2 === 'pending_verification') return <><PageHead title="Round 2" /><Note kind="wait">You booked <b>{title(team.round2Ps)}</b>. A volunteer is checking payment {hold?.paymentId}. You'll get an email when it's done.</Note></>
 
   if (hold?.state === 'held') {
     return (
       <>
         <PageHead title="Pay to keep your slot">You're holding a slot for <b>{title(hold.psId)}</b>. Pay and confirm before the timer ends, or the slot goes back to the pool.</PageHead>
-        <div className="stack">
-          <section className="panel">
+        <Stack>
+          <Panel>
             <p className={`big-clock ${left < 120000 ? 'low' : ''}`} aria-live="off">{mm}:{ss}</p>
-            <p className="muted">Time left on your hold</p>
-          </section>
-          <section className="panel">
-            <h2>1. Pay the fee</h2>
-            <p>Pay {me.settings.feeAmount != null ? <b>₹{me.settings.feeAmount}</b> : 'the fee'} using the college payment page. Use the team lead's email so the receipt reaches you.</p>
-            {me.settings.paymentLink ? <p><a className="btn" href={me.settings.paymentLink} target="_blank" rel="noreferrer">Open the payment page</a></p> : <Note kind="wait">The payment link has not been set yet. Ask the organisers.</Note>}
-          </section>
-          <form className="panel" onSubmit={async (e) => {
-            e.preventDefault()
-            const ok = await run(async () => {
-              if (!file) throw new Error('Add the payment receipt PDF')
-              const receiptKey = await uploadPdf('/round2/receipt-upload-url', file)
-              return api('POST', '/round2/confirm', { holdId: hold.holdId, paymentId, receiptKey })
-            })
-            if (ok) await refreshMe()
-          }}>
-            <h2>2. Confirm your payment</h2>
-            <Field label="Payment ID" hint="It's on your receipt, e.g. pay_N1x2Ab3Cd4Ef5G"><input required value={paymentId} onChange={(e) => setPaymentId(e.target.value)} /></Field>
-            <Field label="Receipt (PDF)" hint="The PDF receipt from the payment email. Screenshots are flagged for a manual check."><input type="file" required accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
-            <ErrorNote error={error} />
-            <div className="row">
-              <button className="btn" disabled={busy || left === 0}>{busy ? 'Confirming…' : 'Confirm payment'}</button>
-              <button type="button" className="btn quiet" disabled={busy} onClick={async () => { if (await run(() => api('DELETE', '/round2/hold'))) { await refreshMe(); void list.reload() } }}>Give up this slot</button>
-            </div>
-          </form>
-        </div>
+            <Progress value={(left / (me.settings.holdMinutes * 60000)) * 100} color={left < 120000 ? 'coral' : 'gold'} aria-label="Time left on your hold" />
+            <Text c="dimmed">{left ? 'Time left on your hold' : 'Your hold has ended. Checking your slot…'}</Text>
+          </Panel>
+          <Panel title="1. Pay the fee">
+            <Text>Pay {me.settings.feeAmount != null ? <b>₹{me.settings.feeAmount}</b> : 'the fee'} using the college payment page. Use the team lead's email so the receipt reaches you.</Text>
+            {me.settings.paymentLink ? <Group><LinkButton href={me.settings.paymentLink} target="_blank" rel="noreferrer">Open the payment page</LinkButton></Group> : <Note kind="wait">The payment link has not been set yet. Ask the organisers.</Note>}
+          </Panel>
+          <Panel title="2. Confirm your payment">
+            <Stack component="form" onSubmit={async (e) => {
+              e.preventDefault()
+              const ok = await run(async () => {
+                if (!file) throw new Error('Add the payment receipt PDF')
+                const receiptKey = await uploadPdf('/round2/receipt-upload-url', file)
+                return api('POST', '/round2/confirm', { holdId: hold.holdId, paymentId, receiptKey })
+              })
+              if (ok) await refreshMe()
+            }}>
+              <TextInput label="Payment ID" description="It's on your receipt, e.g. pay_N1x2Ab3Cd4Ef5G" required value={paymentId} onChange={(e) => setPaymentId(e.target.value)} />
+              <FileField label="Receipt (PDF)" hint="The PDF receipt from the payment email. Screenshots are flagged for a manual check." file={file} onFile={setFile} required />
+              <ErrorNote error={error} />
+              <Group>
+                <Button type="submit" disabled={busy || left === 0}>{busy ? 'Confirming…' : 'Confirm payment'}</Button>
+                <Button variant="default" disabled={busy} onClick={() => setLeaving(true)}>Give up this slot</Button>
+              </Group>
+            </Stack>
+          </Panel>
+        </Stack>
+        <Confirm opened={leaving} onClose={() => setLeaving(false)} title="Give up this slot?" action="Give up slot" danger busy={busy} onConfirm={async () => {
+          const ok = await run(() => api('DELETE', '/round2/hold'))
+          setLeaving(false)
+          if (ok) { await refreshMe(); void list.reload() }
+        }}>Another team can take it straight away. If you have already paid, do not give it up: confirm your payment instead.</Confirm>
       </>
     )
   }
@@ -260,35 +260,30 @@ export function Round2Page() {
       <PageHead title="Pick your problem statement">
         {me.settings.round2Open ? `Picking holds a slot for ${me.settings.holdMinutes} minutes while you pay. Slots go first come, first served.` : 'Slot booking is not open yet. We will email you when it opens.'}
       </PageHead>
-      {team.round2 === 'rejected' && <Note kind="bad">Your last payment was rejected: {team.rejectionReason}. You can book again.</Note>}
-      {team.round2 === 'released' && <Note kind="wait">Your previous hold ended without a confirmed payment. Pick again if slots are left.</Note>}
-      <form className="stack" style={{ marginTop: 18 }} onSubmit={async (e) => {
+      <Stack component="form" onSubmit={async (e) => {
         e.preventDefault()
         const ok = await run(() => api('POST', '/round2/hold', { problemStatementId: pick }))
         if (ok) await refreshMe()
         else void list.reload()
       }}>
-        <section className="panel">
-          {list.loading ? <Loading /> : <ErrorNote error={list.error} />}
-          <div className="ps-list" role="radiogroup">
+        {team.round2 === 'rejected' && <Note kind="bad">Your last payment was rejected: {team.rejectionReason}. You can book again.</Note>}
+        {team.round2 === 'released' && <Note kind="wait">Your previous hold ended without a confirmed payment. Pick again if slots are left.</Note>}
+        <Panel>
+          {list.loading && !list.data ? <Loading /> : <ErrorNote error={list.error} />}
+          <Stack gap="xs" role="radiogroup" aria-label="Problem statement">
             {list.data?.map((p) => {
               const full = (p.slotsLeft ?? 0) === 0
-              return (
-                <label key={p.psId} className={`ps-option ${full ? 'full' : ''}`}>
-                  <input type="radio" name="ps2" value={p.psId} disabled={full || !me.settings.round2Open} checked={pick === p.psId} onChange={() => setPick(p.psId)} />
-                  <span><b>{p.title}</b><br /><span className="small muted">{p.domain}</span></span>
-                  <span className={`tag ${full ? 'bad' : 'good'}`}>{full ? 'Full' : `${p.slotsLeft} left`}</span>
-                </label>
-              )
+              return <Choice key={p.psId} name="ps2" value={p.psId} title={p.title} detail={p.domain} tag={<Tag kind={full ? 'bad' : 'good'}>{full ? 'Full' : `${p.slotsLeft} left`}</Tag>}
+                disabled={full || !me.settings.round2Open} checked={pick === p.psId} onPick={() => setPick(p.psId)} />
             })}
-          </div>
-        </section>
+          </Stack>
+        </Panel>
         <ErrorNote error={error} />
-        <div className="row">
-          <button className="btn" disabled={!pick || busy || !me.settings.round2Open}>{busy ? 'Holding…' : 'Hold this slot and pay'}</button>
-          <button type="button" className="btn quiet" onClick={() => void list.reload()}>Refresh slots</button>
-        </div>
-      </form>
+        <Group>
+          <Button type="submit" disabled={!pick || busy || !me.settings.round2Open}>{busy ? 'Holding…' : 'Hold this slot and pay'}</Button>
+          <Button variant="default" leftSection={<IconRefresh size={18} />} onClick={() => void list.reload()}>Refresh slots</Button>
+        </Group>
+      </Stack>
     </>
   )
 }
@@ -299,16 +294,15 @@ export function TicketPage() {
   useEffect(() => { if (t.data) QRCode.toDataURL(t.data.token, { margin: 1, width: 560, errorCorrectionLevel: 'M' }).then(setImg) }, [t.data])
   return (
     <>
-      <PageHead title="Your ticket">Show this QR code at the venue entrance. One scan checks in your whole team.</PageHead>
+      <PageHead title="Your ticket" actions={t.data && <Button variant="default" leftSection={<IconPrinter size={18} />} onClick={() => print()}>Print ticket</Button>}>Show this QR code at the venue entrance. One scan checks in your whole team.</PageHead>
       {t.loading ? <Loading /> : t.error ? <Note kind="wait">{t.error}</Note> : (
+        // Stays white in both themes, so scanners can read it.
         <div className="ticket">
-          <h2>{t.data!.teamName}</h2>
+          <Text size="xl" fw={700}>{t.data!.teamName}</Text>
           {img && <img src={img} alt={`Check-in QR code for ${t.data!.teamName}`} />}
-          <p className="small">SSN Hacks, 9–10 January 2027</p>
-          <button className="btn quiet" style={{ color: '#4b3a7a' }} onClick={() => print()}>Print ticket</button>
+          <Text>SSN Hacks, 9–10 January 2027</Text>
         </div>
       )}
-      <p className="small muted" style={{ marginTop: 16 }}><button className="linkish" onClick={() => go('/')}>Back to overview</button></p>
     </>
   )
 }

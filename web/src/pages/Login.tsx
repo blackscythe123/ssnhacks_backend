@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
+import { Anchor, Button, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core'
 import type { Role } from '../api'
 import { confirmAccount, createAccount, finishReset, resendCode, signInWithPassword, startReset } from '../cognito'
 import { DEV_LOGIN } from '../env'
 import { go } from '../router'
 import { useSession } from '../session'
-import { ErrorNote, Field, Note, useAction } from '../ui'
+import { ErrorNote, Note, Panel, ThemeToggle, useAction } from '../ui'
 
 const DEV_PEOPLE: { label: string; sub: string; roles: Role[] }[] = [
   { label: 'Participant (team lead)', sub: 'dev-participant', roles: ['participant'] },
@@ -27,6 +28,7 @@ export function Login() {
   const [mode, setMode] = useState<Mode>('signin')
   const [emailInput, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [code, setCode] = useState('')
   const [note, setNote] = useState('')
   const [resetting, setResetting] = useState(false) // confirming an unfinished account on the way to a reset
@@ -34,7 +36,7 @@ export function Login() {
   const email = emailInput.trim().toLowerCase()
 
   const done = () => go('/')
-  const show = (m: Mode, message = '') => { setMode(m); setCode(''); setNote(message); setError(null) }
+  const show = (m: Mode, message = '') => { setMode(m); setCode(''); setShowPassword(false); setNote(message); setError(null) }
 
   async function enter() {
     const t = await signInWithPassword(email, password)
@@ -70,45 +72,48 @@ export function Login() {
 
   const needsCode = mode === 'confirm' || mode === 'reset'
   const newPassword = mode === 'signup' || mode === 'reset'
+  const link = (label: string, onClick: () => void) => <Anchor component="button" type="button" disabled={busy} ta="left" onClick={onClick}>{label}</Anchor>
   return (
-    <main className="center-page">
-      <div className="login-card stack">
-        <p className="brand">SSN Hacks <span>dashboard</span></p>
-        <section className="panel">
-          <h1>{DEV_LOGIN ? 'Sign in' : TITLE[mode]}</h1>
-          {DEV_LOGIN ? (
-            <>
-              <p className="muted">Local testing: pick who to sign in as. Real sign-in uses an email and password.</p>
-              <div className="stack">
-                {DEV_PEOPLE.map((p) => (
-                  <button key={p.sub} className="btn quiet" onClick={() => { signIn({ mode: 'dev', sub: p.sub, email: `${p.sub}@ssnhacks.test`, roles: p.roles }); done() }}>
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <form className="stack" onSubmit={submit}>
-              {mode === 'signup' && <p className="muted">We'll email you a code once, to confirm the address is yours.</p>}
-              {needsCode && <p className="muted">Enter the code we sent to <b>{email}</b>. If it isn't there in a minute, check spam.</p>}
-              {note && <Note>{note}</Note>}
-              {!needsCode && <Field label="Email"><input type="email" required autoComplete="username" value={emailInput} onChange={(e) => setEmail(e.target.value)} /></Field>}
-              {needsCode && <Field label="Code"><input inputMode="numeric" autoComplete="one-time-code" pattern="\s*[0-9]{6,8}\s*" title="The 6-digit code from the email" required value={code} onChange={(e) => setCode(e.target.value)} /></Field>}
-              {(mode === 'signin' || newPassword) && (
-                <Field label={mode === 'reset' ? 'New password' : 'Password'} hint={newPassword ? 'At least 10 characters.' : undefined}>
-                  <input type="password" required minLength={newPassword ? 10 : undefined} autoComplete={newPassword ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} />
-                </Field>
-              )}
-              <ErrorNote error={error} />
-              <button className="btn" disabled={busy}>{ACTION[mode][busy ? 1 : 0]}</button>
-              {mode === 'signin' && <button type="button" className="linkish" onClick={() => show('signup')}>New here? Create an account</button>}
-              {mode === 'signin' && <button type="button" className="linkish" onClick={() => show('forgot')}>Forgot password?</button>}
-              {needsCode && <button type="button" className="linkish" disabled={busy} onClick={() => void again()}>Send a new code</button>}
-              {mode !== 'signin' && <button type="button" className="linkish" onClick={() => show('signin')}>Back to sign in</button>}
-            </form>
-          )}
-        </section>
-      </div>
+    <main className="login">
+      <div className="login-top"><p className="brand">SSN Hacks <span>dashboard</span></p><ThemeToggle /></div>
+      <Panel>
+        <Title order={1} size="h2">{DEV_LOGIN ? 'Sign in' : TITLE[mode]}</Title>
+        {DEV_LOGIN ? (
+          <>
+            <Text c="dimmed">Local testing: pick who to sign in as. Real sign-in uses an email and password.</Text>
+            <Stack gap="xs">
+              {DEV_PEOPLE.map((p) => (
+                <Button key={p.sub} variant="default" onClick={() => { signIn({ mode: 'dev', sub: p.sub, email: `${p.sub}@ssnhacks.test`, roles: p.roles }); done() }}>
+                  {p.label}
+                </Button>
+              ))}
+            </Stack>
+          </>
+        ) : (
+          <Stack component="form" onSubmit={submit}>
+            {mode === 'signin' && <Text c="dimmed">Teams, reviewers, volunteers and organisers all sign in here.</Text>}
+            {mode === 'signup' && <Text c="dimmed">We'll email you a code once, to confirm the address is yours.</Text>}
+            {mode === 'forgot' && <Text c="dimmed">We'll email you a code to set a new password.</Text>}
+            {needsCode && <Text c="dimmed">Enter the code we sent to <b>{email}</b>. If it isn't there in a minute, check spam.</Text>}
+            {note && <Note>{note}</Note>}
+            {!needsCode && <TextInput label="Email" type="email" required autoComplete="username" value={emailInput} onChange={(e) => setEmail(e.target.value)} />}
+            {needsCode && <TextInput label="Code" inputMode="numeric" autoComplete="one-time-code" pattern="\s*[0-9]{6,8}\s*" title="The 6-digit code from the email" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />}
+            {(mode === 'signin' || newPassword) && (
+              <PasswordInput key={mode} label={mode === 'reset' ? 'New password' : 'Password'} required minLength={newPassword ? 10 : undefined}
+                description={!newPassword ? undefined : password.length >= 10 ? 'Long enough.' : `At least 10 characters. ${password ? `${10 - password.length} to go.` : ''}`}
+                autoComplete={newPassword ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)}
+                visible={showPassword} onVisibilityChange={setShowPassword} visibilityToggleFocusable
+                visibilityToggleButtonProps={{ 'aria-label': showPassword ? 'Hide password' : 'Show password' }} />
+            )}
+            <ErrorNote error={error} />
+            <Button type="submit" disabled={busy}>{ACTION[mode][busy ? 1 : 0]}</Button>
+            {mode === 'signin' && link('New here? Create an account', () => show('signup'))}
+            {mode === 'signin' && link('Forgot password?', () => show('forgot'))}
+            {needsCode && link('Send a new code', () => void again())}
+            {mode !== 'signin' && link('Back to sign in', () => show('signin'))}
+          </Stack>
+        )}
+      </Panel>
     </main>
   )
 }

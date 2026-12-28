@@ -52,7 +52,7 @@ try {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(out.DashboardUrl)
-  await page.getByLabel('Password').waitFor()
+  await page.getByLabel('Password', { exact: true }).waitFor()
   ok('live site shows the real sign-in, not the test role picker', (await page.getByRole('button', { name: 'Admin' }).count()) === 0)
   await page.evaluate((s) => localStorage.setItem('ssnhacks.session', JSON.stringify(s)), { mode: 'cognito', email: users.lead.email, tokens: users.lead.tokens })
   await page.goto(`${out.DashboardUrl}/#/team`); await page.reload()

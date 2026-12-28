@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#141020" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141020" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f2fb" />
+    <script>
+      // Set the saved theme before the first paint, so a light page never flashes dark or the reverse.
+      try {
+        var t = localStorage.getItem('mantine-color-scheme-value')
+        if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        document.documentElement.setAttribute('data-mantine-color-scheme', t)
+      } catch (e) {}
+    </script>
     <title>Dashboard · SSN Hacks</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

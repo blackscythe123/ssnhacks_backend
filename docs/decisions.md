@@ -15,3 +15,9 @@ Each locked decision has a test or check that fails the build if it is broken.
 ## Account state (28 Dec 2026)
 - Lambda concurrency in ap-south-1: 1000 (raised from 10, case closed 20 Dec).
 - SES production access: granted 28 Dec. Emails come from noreply@hacks.ssncc.in.
+
+## Dashboard look
+
+- The dashboard uses Mantine, with our colours and fonts in `web/src/theme.ts`. Light or dark follows the device until someone picks one.
+- Every main screen must pass the automatic WCAG AA check in both themes. `web/e2e/event.spec.ts` fails if one does not.
+- Publishing round 1 results asks for a second yes, because the emails cannot be taken back.

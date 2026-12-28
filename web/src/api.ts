@@ -39,8 +39,13 @@ async function authHeaders(): Promise<Record<string, string>> {
   return { authorization: `Bearer ${s.tokens.idToken}` }
 }
 
+/** A dropped connection gives "Failed to fetch"; say what to do instead. */
+async function send(url: string, init: RequestInit) {
+  try { return await fetch(url, init) } catch { throw new ApiError(0, 'Could not reach the server. Check your internet connection and try again.') }
+}
+
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await send(`${API_URL}${path}`, {
     method,
     headers: { ...(await authHeaders()), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -59,9 +64,17 @@ export async function uploadPdf(linkPath: string, file: File): Promise<string> {
   if (file.type && file.type !== 'application/pdf') throw new ApiError(422, 'Choose a PDF file')
   if (file.size > 10 * 1024 * 1024) throw new ApiError(422, 'The file must be 10 MB or less')
   const link = await api<{ key: string; uploadUrl: string }>('POST', linkPath)
-  const res = await fetch(link.uploadUrl, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body: file })
+  const res = await send(link.uploadUrl, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body: file })
   if (!res.ok) throw new ApiError(res.status, 'Upload failed. Try again')
   return link.key
+}
+
+/** Fetch the team list as a spreadsheet file and save it. */
+export async function downloadTeamsCsv() {
+  const csv = await api<string>('GET', '/admin/teams?format=csv')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+  Object.assign(document.createElement('a'), { href: url, download: 'ssnhacks-teams.csv' }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // ---- shapes returned by the API ----
