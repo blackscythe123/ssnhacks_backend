@@ -85,6 +85,10 @@ export interface Team { teamId: string; name: string; leaderEmail: string; membe
 export interface Submission { problemStatementId: string; videoUrl: string; repoUrl: string; pptKey: string; deployedUrl?: string; updatedAt: string; pptUrl?: string }
 export interface ProblemStatement { psId: string; title: string; domain: string; brief: string; capacity: number; taken: number; slotsLeft?: number }
 export interface Me {
+  /** Server time when this was sent. */
+  now?: number
+  /** How far this device's clock is behind the server, in ms. Worked out on arrival. */
+  skew?: number
   user: { sub: string; email: string; roles: Role[] }
   team: Team | null
   submission: Submission | null

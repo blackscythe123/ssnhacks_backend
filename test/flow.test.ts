@@ -229,6 +229,7 @@ describe('round 2', () => {
     expect(await releaseExpiredHolds()).toBe(0)
     const hold = (await call(P.alpha, 'GET', '/me')).json.hold
     expect(hold.closesAt - hold.expiresAt).toBe(5 * 60_000)
+    expect(Math.abs((await call(P.alpha, 'GET', '/me')).json.now - Date.now())).toBeLessThan(2000) // the pay timer needs it
     const k = await uploadReceipt(P.alpha, paid('pay_ALPHA1'))
     expect((await call(P.alpha, 'POST', '/round2/confirm', { holdId, paymentId: 'pay_ALPHA1', receiptKey: k })).status).toBe(200)
     expect(await round2('alpha')).toBe('pending_verification')

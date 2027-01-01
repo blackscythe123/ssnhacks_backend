@@ -1,6 +1,7 @@
 // Runs the k6 event on the DEPLOYED system with throwaway accounts, then removes everything it made.
 // Usage: AWS_PROFILE=... node k6/live.mjs            (refuses if real teams exist)
 //        AWS_PROFILE=... node k6/live.mjs --cleanup  (after a crash)
+//        AWS_PROFILE=... PHASES=browser node k6/live.mjs  (one team, real pages in real Chrome)
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -56,11 +57,13 @@ if ((await ourUsers()).length || existsSync(SAVED)) throw new Error('A past run 
 mkdirSync('.deploy', { recursive: true })
 writeFileSync(SAVED, JSON.stringify({ item: (await db.send(new GetCommand({ TableName: Table, Key: settingsKey }))).Item ?? null }))
 
-const TEAMS = Number(process.env.TEAMS || 300), pad = (i) => String(i).padStart(3, '0')
+const phases = (process.env.PHASES || 'round1,spike,judging,round2').split(','), BROWSER = phases.includes('browser')
+if (BROWSER && phases.length > 1) throw new Error('Run the browser phase on its own.')
+const TEAMS = BROWSER ? 1 : Number(process.env.TEAMS || 300), pad = (i) => String(i).padStart(3, '0')
 const range = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 const people = [
-  { label: 'load-admin', group: 'admin' }, ...range(12, (i) => ({ label: `load-rev-${i}`, group: 'reviewer' })),
-  ...range(16, (i) => ({ label: `load-vol-${i}`, group: 'volunteer' })), ...range(TEAMS, (i) => ({ label: `load-team-${pad(i)}` })),
+  { label: 'load-admin', group: 'admin' }, ...range(BROWSER ? 1 : 12, (i) => ({ label: `load-rev-${i}`, group: 'reviewer' })),
+  ...range(BROWSER ? 1 : 16, (i) => ({ label: `load-vol-${i}`, group: 'volunteer' })), ...range(TEAMS, (i) => ({ label: `load-team-${pad(i)}` })),
 ]
 let failed = false
 try {
@@ -81,12 +84,12 @@ try {
   })
   took.sort((a, b) => a - b)
   console.log(`sign-ins: ${took.length} at 60 a second, p95 ${took[Math.floor(took.length * 0.95)]} ms, slowest ${took.at(-1)} ms`)
-  writeFileSync(USERS, JSON.stringify(people.map(({ label, sub, token }) => ({ label, sub, token }))))
-  for (const phase of (process.env.PHASES || 'round1,spike,judging,round2').split(',')) {
+  writeFileSync(USERS, JSON.stringify(people.map(({ label, sub, token, email, password }) => ({ label, sub, token, ...(BROWSER ? { email, password } : {}) }))))
+  for (const phase of phases) {
     console.log(`\n=== live k6 phase: ${phase} ===`)
-    const r = spawnSync(process.env.K6_BIN || 'k6', ['run', '--quiet', '-e', `API_URL=${out.ApiUrl}`, '-e', `USERS_FILE=../${USERS}`, '-e', `PS_PREFIX=${PS_PREFIX}`, '-e', `TEAMS=${TEAMS}`, '-e', `SELECT=${process.env.SELECT || 150}`, '-e', 'BIG_DECKS=5', `k6/${phase}.js`], { stdio: 'inherit' })
+    const r = BROWSER ? spawnSync(process.execPath, ['web/e2e/live-walk.mjs', USERS, out.DashboardUrl, out.ApiUrl], { stdio: 'inherit' }) : spawnSync(process.env.K6_BIN || 'k6', ['run', '--quiet', '-e', `API_URL=${out.ApiUrl}`, '-e', `USERS_FILE=../${USERS}`, '-e', `PS_PREFIX=${PS_PREFIX}`, '-e', `TEAMS=${TEAMS}`, '-e', `SELECT=${process.env.SELECT || 150}`, '-e', 'BIG_DECKS=5', `k6/${phase}.js`], { stdio: 'inherit' })
     if (r.status !== 0) { failed = true; console.error(`phase ${phase} failed (exit ${r.status})`); if (phase !== 'spike') break }
   }
-  await new Promise((r) => setTimeout(r, 35_000)) // the queued emails read nothing from the table, but let them finish
+  await new Promise((r) => setTimeout(r, BROWSER ? 3000 : 35_000)) // the queued emails read nothing from the table, but let them finish
 } catch (e) { failed = true; console.error(e) } finally { await cleanup() }
 process.exit(failed ? 1 : 0)

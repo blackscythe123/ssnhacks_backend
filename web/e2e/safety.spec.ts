@@ -133,3 +133,13 @@ test('a_team_that_already_paid_sends_its_receipt_without_the_pay_step_even_after
   await expect(page.getByText('A volunteer is checking payment')).toBeVisible()
   expect(calls).not.toContain('POST /round2/hold')
 })
+
+test('a_phone_with_a_wrong_clock_still_shows_the_right_time_left_and_the_pay_button', async ({ page }) => {
+  const real = Date.now()
+  await page.clock.setSystemTime(real + 11 * 60_000) // this phone runs 11 minutes fast
+  const hold = { holdId: 'h', psId: 'P1', state: 'held', expiresAt: real + 10 * 60_000, closesAt: real + 15 * 60_000 }
+  await open(page, 'participant', '/round2', (c) => c === 'GET /me'
+    ? { user: { sub: 's', email: 'zz@test.dev', roles: ['participant'] }, team: { ...TEAM, round2: 'held' }, submission: null, hold, settings: { ...SETTINGS, round2Open: true }, now: real } : [])
+  await expect(page.getByRole('heading', { name: 'Pay to keep your slot' })).toBeVisible()
+  await expect(page.locator('.big-clock')).toHaveText(/^(09:5\d|10:00)$/)
+})

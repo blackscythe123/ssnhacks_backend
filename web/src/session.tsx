@@ -12,7 +12,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refreshMe = async () => {
     try {
       const m = await api<Me>('GET', '/me')
-      if (loadSession()?.email === m.user.email) setMe(m) // ignore a late answer for a previous session
+      if (loadSession()?.email === m.user.email) setMe({ ...m, skew: m.now ? m.now - Date.now() : 0 }) // ignore a late answer for a previous session
       setError(null)
     } catch (e) { setError((e as Error).message) }
   }

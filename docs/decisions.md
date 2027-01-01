@@ -29,4 +29,7 @@ Each locked decision has a test or check that fails the build if it is broken.
 - When two teams change the same slot count at once, AWS cancels one. The API waits a moment and tries again, and never blames the team. Guarded by `test/conflict.test.ts`.
 - `pnpm load:live` runs the 300-team event on the deployed system. It refuses once real teams exist, and cleans up only its own accounts. Guarded by `test/live-load.test.ts`.
 - Nothing a team does reads the whole table, and a staff page reads it once at most. Expired slots are freed by the one-minute job. Guarded by `test/reads.test.ts`.
+- `PHASES=browser pnpm load:live` walks one team through the live pages in real Chrome. `pnpm load:site` loads the public pages.
+- Campus Wi-Fi may block ssncc.in sites. Check them from the venue network before the event.
+- The pay timer follows the server's clock, so a phone with a wrong clock shows the right time. Guarded by `web/e2e/safety.spec.ts`.
 - Not built yet: checking a team in by name.

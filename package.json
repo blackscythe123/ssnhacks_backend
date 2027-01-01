@@ -11,6 +11,7 @@
     "db:down": "docker compose down",
     "load": "node k6/run.mjs",
     "load:live": "node k6/live.mjs",
+    "load:site": "k6 run k6/site.js",
     "deploy": "node infra/deploy.mjs"
   },
   "dependencies": {

@@ -205,7 +205,7 @@ export function Round2Page() {
   const [leaving, setLeaving] = useState(false)
   const [hasPaid, setHasPaid] = useState(false)
   useEffect(() => { if (me?.hold?.state === 'receipt_needed') setPaymentId(me.hold.paymentId ?? '') }, [me?.hold?.state])
-  const now = useNow()
+  const now = useNow() + (me?.skew ?? 0) // the server's clock, not the phone's
   const expired = me?.hold?.state === 'held' && me.hold.closesAt <= now
   useEffect(() => {
     // Timer ran out on screen: the server releases the slot, so keep asking until it shows.

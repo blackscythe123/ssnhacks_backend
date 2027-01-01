@@ -45,6 +45,7 @@ participant.get('/me', async (c) => {
     getSettings(),
   ])
   return c.json({
+    now: Date.now(), // phones can have a wrong clock; the pay timer follows this one
     user,
     team: team ?? null,
     submission: submission ?? null,
