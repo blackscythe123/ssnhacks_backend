@@ -33,6 +33,7 @@ export function rush(data) {
   let hold = null
   for (let attempt = 0; attempt < 8 && !hold; attempt++) {
     const list = json(req('GET', '/round2/problem-statements', undefined, h)) || []
+    if (!Array.isArray(list)) continue // already counted as unexpected
     const open = list.filter((p) => p.slotsLeft > 0)
     if (!open.length) break
     const pick = open[(me() + attempt) % open.length].psId
@@ -59,6 +60,7 @@ export function verify() {
   const mine = me(), until = Date.now() + GIVE_UP_MS
   while (Date.now() < until) {
     const all = json(req('GET', '/verify/queue?status=all', undefined, h)) || []
+    if (!Array.isArray(all)) { sleep(0.5); continue }
     if (all.filter((x) => x.state === 'confirmed').length >= SELECT) break
     const q = all.filter((x) => x.state === 'pending')
     // Each volunteer takes every 4th team so they don't collide (collisions return 409, also fine).

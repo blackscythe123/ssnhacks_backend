@@ -3,7 +3,7 @@ import { config } from '../config.js'
 import { HTTPException } from 'hono/http-exception'
 import { ddb, key } from './db.js'
 import { failedIndex, fail, isCancelled, isConflict, randomId } from './http.js'
-import { scanType, type Hold, type ReceiptFlagsLike } from './model.js'
+import { get, scanType, type Hold, type ReceiptFlagsLike } from './model.js'
 
 type Items = NonNullable<TransactWriteCommandInput['TransactItems']>
 const T = () => config.tableName
@@ -59,7 +59,7 @@ const setTeamRound2 = (teamId: string, state: string, extra: Record<string, unkn
 
 /** Takes one slot of a problem statement for `minutes`. Slot count and hold change together or not at all. */
 export async function placeHold(teamId: string, psId: string, minutes: number, now = Date.now()) {
-  await releaseExpiredHolds(now)
+  await releaseOwnExpiredHold(teamId, now)
   const hold: Hold = { teamId, holdId: randomId(), psId, state: 'held', expiresAt: now + minutes * 60_000, createdAt: new Date(now).toISOString() }
   try {
     await tx([
@@ -103,36 +103,44 @@ export async function cancelHold(teamId: string, hold: Hold) {
   }
 }
 
-/** Frees slots whose hold ran out without a confirmed payment. Safe to run any time, from many places at once. */
+/** False when someone else released or confirmed it first, or the row is busy (the next minute's run gets it). */
+async function releaseHold(h: Hold, cutoff: number) {
+  try {
+    await tx([
+      {
+        Delete: {
+          TableName: T(), Key: key.hold(h.teamId),
+          ConditionExpression: '#state = :held AND holdId = :id AND expiresAt < :now',
+          ExpressionAttributeNames: { '#state': 'state' },
+          ExpressionAttributeValues: { ':held': 'held', ':id': h.holdId, ':now': cutoff },
+        },
+      },
+      psDecrement(h.psId),
+      setTeamRound2(h.teamId, 'released', {}, ['round2Ps']),
+    ])
+    return true
+  } catch (e) {
+    if (isCancelled(e) || e instanceof HTTPException) return false
+    throw e
+  }
+}
+
+/** Frees slots whose hold ran out without a confirmed payment. Runs every minute. Reads the whole table, so never call it from a team's request. */
 export async function releaseExpiredHolds(at = Date.now()) {
-  const now = at - RECEIPT_GRACE_MS
+  const cutoff = at - RECEIPT_GRACE_MS
   const expired = await scanType<Hold>('hold', {
     FilterExpression: '#state = :held AND expiresAt < :now',
     ExpressionAttributeNames: { '#state': 'state' },
-    ExpressionAttributeValues: { ':held': 'held', ':now': now },
+    ExpressionAttributeValues: { ':held': 'held', ':now': cutoff },
   })
   let released = 0
-  for (const h of expired) {
-    try {
-      await tx([
-        {
-          Delete: {
-            TableName: T(), Key: key.hold(h.teamId),
-            ConditionExpression: '#state = :held AND holdId = :id AND expiresAt < :now',
-            ExpressionAttributeNames: { '#state': 'state' },
-            ExpressionAttributeValues: { ':held': 'held', ':id': h.holdId, ':now': now },
-          },
-        },
-        psDecrement(h.psId),
-        setTeamRound2(h.teamId, 'released', {}, ['round2Ps']),
-      ])
-      released++
-    } catch (e) {
-      // Someone else released or confirmed it first, or the row is busy: the next minute's run gets it.
-      if (!isCancelled(e) && !(e instanceof HTTPException)) throw e
-    }
-  }
+  for (const h of expired) if (await releaseHold(h, cutoff)) released++
   return released
+}
+
+async function releaseOwnExpiredHold(teamId: string, now: number) {
+  const h = await get<Hold>(key.hold(teamId))
+  if (h?.state === 'held' && h.expiresAt < now - RECEIPT_GRACE_MS) await releaseHold(h, now - RECEIPT_GRACE_MS)
 }
 
 export const normalPaymentId = (id: string) => id.replace(/\s+/g, '').toLowerCase()
@@ -173,7 +181,7 @@ export async function confirmPayment(
  * It takes a free slot in the same step, so a problem statement is never oversold.
  */
 export async function placeLatePayment(teamId: string, psId: string, paymentId: string, receiptKey: string, receipt: Receipt, now = Date.now()) {
-  await releaseExpiredHolds(now)
+  await releaseOwnExpiredHold(teamId, now)
   const at = new Date(now).toISOString()
   const hold: Hold = {
     teamId, holdId: randomId(), psId, state: 'pending', expiresAt: now, createdAt: at, submittedAt: at, late: true,

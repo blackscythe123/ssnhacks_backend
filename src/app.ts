@@ -45,6 +45,7 @@ export function createApp(opts: { devAuth: boolean; allowedOrigins?: string[] })
   app.onError((err, c) => {
     if (err instanceof HTTPException) return c.json({ error: err.message }, err.status)
     console.error(err)
+    if (/Throttling|ProvisionedThroughput|RequestLimitExceeded/.test(err.name)) return c.json({ error: 'The server is very busy. Please try again in a moment' }, 503)
     return c.json({ error: 'Internal error' }, 500)
   })
   app.notFound((c) => c.json({ error: 'Not found' }, 404))

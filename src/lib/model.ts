@@ -1,4 +1,4 @@
-import { GetCommand, PutCommand, ScanCommand, type ScanCommandInput } from '@aws-sdk/lib-dynamodb'
+import { GetCommand, PutCommand, QueryCommand, ScanCommand, type ScanCommandInput } from '@aws-sdk/lib-dynamodb'
 import { config } from '../config.js'
 import { ddb, key } from './db.js'
 
@@ -98,6 +98,36 @@ export async function scanType<X>(type: string, extra: Partial<ScanCommandInput>
   } while (start)
   return out
 }
+
+interface Types { team: Team; submission: Submission; review: Review; hold: Hold; user: { sub: string; email: string; roles: string[] }; assign: { teamId: string; reviewer: string } }
+/** Several lists from one pass over the table. */
+export async function scanTypes<K extends keyof Types>(...types: K[]): Promise<{ [P in K]: Types[P][] }> {
+  const out = Object.fromEntries(types.map((t) => [t, []])) as unknown as { [P in K]: Types[P][] }
+  let start: Record<string, unknown> | undefined
+  do {
+    const r = await ddb.send(new ScanCommand({
+      TableName: T(), ConsistentRead: true, ExclusiveStartKey: start,
+      FilterExpression: `#type IN (${types.map((_, i) => `:t${i}`).join(', ')})`, ExpressionAttributeNames: { '#type': 'type' },
+      ExpressionAttributeValues: Object.fromEntries(types.map((t, i) => [`:t${i}`, t])),
+    }))
+    for (const i of r.Items ?? []) out[i.type as K].push(strip(i) as never)
+    start = r.LastEvaluatedKey
+  } while (start)
+  return out
+}
+
+/** Every item under one key. Cheap: reads only those items. */
+async function list<X>(PK: string): Promise<X[]> {
+  const out: X[] = []
+  let start: Record<string, unknown> | undefined
+  do {
+    const r = await ddb.send(new QueryCommand({ TableName: T(), KeyConditionExpression: 'PK = :pk', ExpressionAttributeValues: { ':pk': PK }, ConsistentRead: true, ExclusiveStartKey: start }))
+    for (const i of r.Items ?? []) out.push(strip(i) as X)
+    start = r.LastEvaluatedKey
+  } while (start)
+  return out
+}
+export const listProblemStatements = () => list<ProblemStatement>('PS')
 
 export async function getSettings(): Promise<Settings> {
   return { ...DEFAULT_SETTINGS, ...(await get<Partial<Settings>>(key.settings())) }

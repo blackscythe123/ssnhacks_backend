@@ -13,6 +13,10 @@ describe('aws template', () => {
     expect(t).toMatch(/STAGE: prod/)
     expect(t).not.toMatch(/DEV_AUTH/)
   })
+  it('the_api_may_do_every_kind_of_database_call_the_code_makes', () => {
+    const code = ['db', 'model', 'round2'].map((f) => readFileSync(`src/lib/${f}.ts`, 'utf8')).join()
+    for (const c of ['Get', 'Put', 'Query', 'Scan']) if (code.includes(`new ${c}Command`)) expect(t).toMatch(new RegExp(`"dynamodb:${c}(Item)?"`))
+  })
   it('every_route_except_health_needs_a_login', () => {
     const open = t.split('\n').filter((l) => l.includes('RouteKey:') && !l.includes('AuthorizationType: JWT'))
     expect(open).toHaveLength(1)

@@ -147,7 +147,7 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
-              - { Effect: Allow, Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Scan"], Resource: !GetAtt Table.Arn }
+              - { Effect: Allow, Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query", "dynamodb:Scan"], Resource: !GetAtt Table.Arn }
               - { Effect: Allow, Action: ["s3:GetObject", "s3:PutObject"], Resource: !Sub "${FilesBucket.Arn}/*" }
               - { Effect: Allow, Action: "s3:ListBucket", Resource: !GetAtt FilesBucket.Arn } # so a missing file is 404, not 403
               - { Effect: Allow, Action: "lambda:InvokeFunction", Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:ssnhacks-api" }

@@ -28,4 +28,5 @@ Each locked decision has a test or check that fails the build if it is broken.
 - Emails share one black and white design in `src/lib/email-template.ts`, always with a plain text copy. `test/email.test.ts` guards it.
 - When two teams change the same slot count at once, AWS cancels one. The API waits a moment and tries again, and never blames the team. Guarded by `test/conflict.test.ts`.
 - `pnpm load:live` runs the 300-team event on the deployed system. It refuses once real teams exist, and cleans up only its own accounts. Guarded by `test/live-load.test.ts`.
+- Nothing a team does reads the whole table, and a staff page reads it once at most. Expired slots are freed by the one-minute job. Guarded by `test/reads.test.ts`.
 - Not built yet: checking a team in by name.

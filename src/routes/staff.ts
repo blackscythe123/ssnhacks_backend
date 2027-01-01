@@ -9,10 +9,10 @@ import { mail } from '../lib/email-template.js'
 import { body, fail } from '../lib/http.js'
 import { assignReviewers, normalize } from '../lib/normalize.js'
 import {
-  DEFAULT_SETTINGS, get, getSettings, put, scanType,
+  DEFAULT_SETTINGS, get, getSettings, listProblemStatements, put, scanTypes,
   type Hold, type ProblemStatement, type Review, type Settings, type Submission, type Team,
 } from '../lib/model.js'
-import { approvePayment, rejectPayment, releaseExpiredHolds, requestReceipt } from '../lib/round2.js'
+import { approvePayment, rejectPayment, requestReceipt } from '../lib/round2.js'
 import { verifyToken } from '../lib/sign.js'
 import { storage } from '../lib/storage.js'
 
@@ -22,11 +22,9 @@ review.use('*', requireRole('reviewer'))
 
 review.get('/assignments', async (c) => {
   const me = c.get('user').sub
-  const [assigned, reviews, teams, subs, ps] = await Promise.all([
-    scanType<{ teamId: string; reviewer: string }>('assign', { FilterExpression: 'reviewer = :me', ExpressionAttributeValues: { ':me': me } }),
-    scanType<Review>('review', { FilterExpression: 'reviewer = :me', ExpressionAttributeValues: { ':me': me } }),
-    scanType<Team>('team'), scanType<Submission>('submission'), scanType<ProblemStatement>('ps'),
-  ])
+  const [all, ps] = await Promise.all([scanTypes('assign', 'review', 'team', 'submission'), listProblemStatements()])
+  const assigned = all.assign.filter((a) => a.reviewer === me), reviews = all.review.filter((r) => r.reviewer === me)
+  const { team: teams, submission: subs } = all
   const done = new Map(reviews.map((r) => [r.teamId, r]))
   const teamName = new Map(teams.map((t) => [t.teamId, t.name]))
   const subOf = new Map(subs.map((s) => [s.teamId, s]))
@@ -119,7 +117,7 @@ admin.put('/settings', async (c) => {
 })
 
 admin.get('/teams', async (c) => {
-  const [teams, subs, reviews, holds] = await Promise.all([scanType<Team>('team'), scanType<Submission>('submission'), scanType<Review>('review'), scanType<Hold>('hold')])
+  const { team: teams, submission: subs, review: reviews, hold: holds } = await scanTypes('team', 'submission', 'review', 'hold')
   const subOf = new Map(subs.map((s) => [s.teamId, s]))
   const holdOf = new Map(holds.map((h) => [h.teamId, h]))
   const count = new Map<string, number>()
@@ -138,17 +136,16 @@ admin.get('/teams', async (c) => {
 })
 
 admin.get('/reviewers', async (c) => {
-  const users = await scanType<{ sub: string; email: string; roles: string[] }>('user')
+  const { user: users } = await scanTypes('user')
   return c.json(users.filter((u) => u.roles.includes('reviewer')))
 })
 
 admin.post('/review/assign', async (c) => {
   const { reviewers: chosen } = await body(c.req, z.object({ reviewers: z.array(z.string()).optional() }))
   const settings = await getSettings()
-  const users = await scanType<{ sub: string; roles: string[] }>('user')
+  const { user: users, submission: subs, assign: existing } = await scanTypes('user', 'submission', 'assign')
   const reviewers = chosen ?? users.filter((u) => u.roles.includes('reviewer')).map((u) => u.sub)
   if (!reviewers.length) fail(409, 'No reviewers yet. Reviewers appear here after they sign in once')
-  const [subs, existing] = await Promise.all([scanType<Submission>('submission'), scanType<{ teamId: string; reviewer: string }>('assign')])
   const already = new Set(existing.map((a) => a.teamId))
   const todo = subs.map((s) => s.teamId).filter((t) => !already.has(t)).sort()
   const plan = assignReviewers(todo, reviewers, settings.reviewersPerTeam)
@@ -157,7 +154,7 @@ admin.post('/review/assign', async (c) => {
 })
 
 admin.get('/results', async (c) => {
-  const [reviews, teams] = await Promise.all([scanType<Review>('review'), scanType<Team>('team')])
+  const { review: reviews, team: teams } = await scanTypes('review', 'team')
   const byId = new Map(teams.map((t) => [t.teamId, t]))
   return c.json(normalize(reviews.map((r) => ({ teamId: r.teamId, reviewer: r.reviewer, total: r.total })))
     .map((r, i) => ({ rank: i + 1, ...r, teamName: byId.get(r.teamId)?.name ?? '?', round1Result: byId.get(r.teamId)?.round1Result ?? 'pending' })))
@@ -165,7 +162,7 @@ admin.get('/results', async (c) => {
 
 admin.post('/results/select', async (c) => {
   const { count, notify } = await body(c.req, z.object({ count: z.number().int().min(1).max(500), notify: z.boolean().default(false) }))
-  const [reviews, teams] = await Promise.all([scanType<Review>('review'), scanType<Team>('team')])
+  const { review: reviews, team: teams } = await scanTypes('review', 'team')
   const ranked = normalize(reviews.map((r) => ({ teamId: r.teamId, reviewer: r.reviewer, total: r.total })))
   const top = new Set(ranked.slice(0, count).map((r) => r.teamId))
   const scored = new Set(ranked.map((r) => r.teamId))
@@ -189,8 +186,7 @@ export const verify = new Hono<AppEnv>()
 verify.use('*', requireRole('volunteer'))
 
 verify.get('/queue', async (c) => {
-  await releaseExpiredHolds()
-  const [holds, teams, ps] = await Promise.all([scanType<Hold>('hold'), scanType<Team>('team'), scanType<ProblemStatement>('ps')])
+  const [{ hold: holds, team: teams }, ps] = await Promise.all([scanTypes('hold', 'team'), listProblemStatements()])
   const teamOf = new Map(teams.map((t) => [t.teamId, t]))
   const psOf = new Map(ps.map((p) => [p.psId, p.title]))
   const status = c.req.query('status') ?? 'pending'

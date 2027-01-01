@@ -8,6 +8,7 @@ export const TEAMS = Number(__ENV.TEAMS || 300)
 export const REVIEWERS = Number(__ENV.REVIEWERS || 12)
 export const SELECT = Number(__ENV.SELECT || 30)
 export const unexpected = new Counter('unexpected_responses')
+const dropped = new Counter('dropped_connections')
 
 // Against the deployed system every person has a real sign-in token (see live.mjs). Locally a test header does the job.
 const LIVE = __ENV.USERS_FILE ? new SharedArray('people', () => JSON.parse(open(__ENV.USERS_FILE))) : null
@@ -37,8 +38,11 @@ export function req(method, path, body, headers, ok = [200, 201]) {
 }
 export const json = (res) => { try { return res.json() } catch { return null } }
 
+const put = (url, bytes) => http.put(url, bytes, { headers: { 'content-type': 'application/pdf' }, tags: { name: 'PUT file' }, responseCallback: http.expectedStatuses(200) })
 export function putFile(url, bytes) {
-  const res = http.put(url, bytes, { headers: { 'content-type': 'application/pdf' }, tags: { name: 'PUT file' }, responseCallback: http.expectedStatuses(200) })
+  let res = put(url, bytes)
+  // Status 0: the connection dropped on this computer's side and never got an answer. Counted apart, then tried again.
+  for (let i = 0; i < 3 && res.status === 0; i++) { dropped.add(1); res = put(url, bytes) }
   if (!check(res, { 'file upload -> 200': (r) => r.status === 200 })) { unexpected.add(1); console.error(`upload -> ${res.status}`) }
 }
 

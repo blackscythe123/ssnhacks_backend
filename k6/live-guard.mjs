@@ -8,7 +8,7 @@ export const blockers = (items) => items.filter((i) => EVENT_DATA.includes(i.typ
 
 /** True only for rows the load test made: tied to one of its own accounts, or one of its problem statements. */
 export const isOurs = (item, subs) =>
-  item.PK.startsWith(`PS#${PS_PREFIX}`)
+  (item.PK === 'PS' && item.SK.startsWith(`PS#${PS_PREFIX}`))
   || [item.PK, item.SK].some((k) => { const [kind, id] = k.split('#'); return ['TEAM', 'USER', 'ASSIGN', 'REVIEW'].includes(kind) && subs.has(id) })
   || (item.type === 'payment' && subs.has(item.teamId))
 

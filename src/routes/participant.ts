@@ -5,7 +5,7 @@ import type { AppEnv } from '../lib/auth.js'
 import { config } from '../config.js'
 import { ddb, key } from '../lib/db.js'
 import { body, fail, randomId } from '../lib/http.js'
-import { get, getSettings, put, round1IsOpen, scanType, type Hold, type ProblemStatement, type Submission, type Team } from '../lib/model.js'
+import { get, getSettings, put, round1IsOpen, listProblemStatements, type Hold, type ProblemStatement, type Submission, type Team } from '../lib/model.js'
 import { checkPdf } from '../lib/pdf.js'
 import { RECEIPT_GRACE_MS } from '../lib/round2.js'
 import { signToken } from '../lib/sign.js'
@@ -62,7 +62,7 @@ participant.get('/me', async (c) => {
 })
 
 participant.get('/problem-statements', async (c) => {
-  const list = await scanType<ProblemStatement>('ps')
+  const list = await listProblemStatements()
   return c.json(list.sort((a, b) => a.domain.localeCompare(b.domain) || a.title.localeCompare(b.title)))
 })
 

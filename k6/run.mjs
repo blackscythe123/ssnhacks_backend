@@ -25,8 +25,9 @@ try {
     const code = await new Promise((done) => spawn(k6, ['run', '--quiet', '-e', `API_URL=http://localhost:${port}`, `k6/${phase}.js`], { stdio: 'inherit', env }).on('close', done).on('error', (e) => { console.error(e.message); done(1) }))
     if (code !== 0) { failed = true; console.error(`phase ${phase} failed (exit ${code})`); break }
   }
-  // 300 round 1 results + 30 payment approvals (the default sizes).
-  if (!failed && emails !== 330) { failed = true; console.error(`expected 330 emails, saw ${emails}`) }
+  // One email per round 1 result, and one per approved payment.
+  const want = Number(process.env.TEAMS || 300) + Number(process.env.SELECT || 30)
+  if (!failed && emails !== want) { failed = true; console.error(`expected ${want} emails, saw ${emails}`) }
   console.log(`\nemails the API would have sent: ${emails}`)
 } finally {
   api.kill()

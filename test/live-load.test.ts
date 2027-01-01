@@ -9,13 +9,13 @@ describe('live load test', () => {
     expect(blockers([{ PK: 'TEAM#x', type: 'team' }])).toHaveLength(1)
   })
   it('cleanup_never_touches_what_it_did_not_make', () => {
-    const real = [['TEAM#real', 'META', 'team'], ['TEAM#real', 'REVIEW#judge', 'review'], ['PS#AI-01', 'META', 'ps'], ['USER#real', 'META', 'user'], ['ASSIGN#judge', 'TEAM#real', 'assign'], ['SETTINGS', 'META', 'settings'], ['PAYMENT#pay_1', 'META', 'payment']]
+    const real = [['TEAM#real', 'META', 'team'], ['TEAM#real', 'REVIEW#judge', 'review'], ['PS', 'PS#AI-01', 'ps'], ['USER#real', 'META', 'user'], ['ASSIGN#judge', 'TEAM#real', 'assign'], ['SETTINGS', 'META', 'settings'], ['PAYMENT#pay_1', 'META', 'payment']]
     for (const [PK, SK, type] of real) expect(isOurs({ PK, SK, type, teamId: 'real' }, subs)).toBe(false)
     expect(isOurFile('ppt/real/a.pdf', subs)).toBe(false)
     expect(isOurFile('ppt/mine/a.pdf', subs)).toBe(true)
   })
   it('cleanup_removes_everything_it_made', () => {
-    for (const [PK, SK, type] of [['TEAM#mine', 'HOLD', 'hold'], ['ASSIGN#mine', 'TEAM#mine', 'assign'], ['USER#mine', 'META', 'user'], ['PS#ZZLOAD-AI-01', 'META', 'ps'], ['PAYMENT#p', 'META', 'payment']])
+    for (const [PK, SK, type] of [['TEAM#mine', 'HOLD', 'hold'], ['ASSIGN#mine', 'TEAM#mine', 'assign'], ['USER#mine', 'META', 'user'], ['PS', 'PS#ZZLOAD-AI-01', 'ps'], ['PAYMENT#p', 'META', 'payment']])
       expect(isOurs({ PK, SK, type, teamId: 'mine' }, subs)).toBe(true)
   })
   it('its_emails_go_only_to_the_amazon_test_mailbox', () => { expect(EMAIL_PREFIX).toMatch(/^success\+/) })

@@ -5,6 +5,7 @@ import { config } from '../config.js'
 export const ddb = DynamoDBDocumentClient.from(
   new DynamoDBClient({
     region: config.region,
+    maxAttempts: 6,
     ...(config.dynamoEndpoint
       ? { endpoint: config.dynamoEndpoint, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } }
       : {}),
@@ -15,18 +16,19 @@ export const ddb = DynamoDBDocumentClient.from(
 /**
  * Single table. Keys:
  *   TEAM#<teamId>        META | SUBMISSION | HOLD | REVIEW#<reviewerSub>
- *   PS#<psId>            META
+ *   PS                   PS#<psId>         (together, so listing them is one small read)
  *   PAYMENT#<paymentId>  META          (one payment ID can back one team only)
  *   ASSIGN#<reviewerSub> TEAM#<teamId>  (review assignments)
  *   SETTINGS             META
- * Every item has `type` so the small lists (hundreds of items) can be read with a filtered scan.
+ * Every item has `type` so staff pages can read the lists with one scan. Nothing a team does may scan:
+ * 150 teams doing so at once is more than DynamoDB allows (test/reads.test.ts).
  */
 export const key = {
   team: (id: string) => ({ PK: `TEAM#${id}`, SK: 'META' }),
   submission: (id: string) => ({ PK: `TEAM#${id}`, SK: 'SUBMISSION' }),
   hold: (id: string) => ({ PK: `TEAM#${id}`, SK: 'HOLD' }),
   review: (teamId: string, reviewer: string) => ({ PK: `TEAM#${teamId}`, SK: `REVIEW#${reviewer}` }),
-  ps: (id: string) => ({ PK: `PS#${id}`, SK: 'META' }),
+  ps: (id: string) => ({ PK: 'PS', SK: `PS#${id}` }),
   payment: (id: string) => ({ PK: `PAYMENT#${id}`, SK: 'META' }),
   assign: (reviewer: string, teamId: string) => ({ PK: `ASSIGN#${reviewer}`, SK: `TEAM#${teamId}` }),
   settings: () => ({ PK: 'SETTINGS', SK: 'META' }),

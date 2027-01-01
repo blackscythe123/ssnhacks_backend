@@ -3,9 +3,9 @@ import { z } from 'zod'
 import type { AppEnv } from '../lib/auth.js'
 import { key } from '../lib/db.js'
 import { body, fail, randomId } from '../lib/http.js'
-import { get, getSettings, scanType, type Hold, type ProblemStatement, type Team } from '../lib/model.js'
+import { get, getSettings, listProblemStatements, type Hold, type Team } from '../lib/model.js'
 import { checkPdf, pdfText, receiptFlags } from '../lib/pdf.js'
-import { cancelHold, confirmPayment, placeHold, placeLatePayment, releaseExpiredHolds, replaceReceipt } from '../lib/round2.js'
+import { cancelHold, confirmPayment, placeHold, placeLatePayment, replaceReceipt } from '../lib/round2.js'
 import { storage } from '../lib/storage.js'
 
 export const round2 = new Hono<AppEnv>()
@@ -19,8 +19,7 @@ async function selectedTeam(sub: string) {
 
 round2.get('/problem-statements', async (c) => {
   await selectedTeam(c.get('user').sub)
-  await releaseExpiredHolds()
-  const list = await scanType<ProblemStatement>('ps')
+  const list = await listProblemStatements()
   return c.json(list.map((p) => ({ ...p, slotsLeft: Math.max(0, p.capacity - p.taken) })))
 })
 
