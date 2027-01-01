@@ -2,7 +2,7 @@
 // pays, gets verified by volunteers in parallel, then checks in (twice, to prove it is idempotent).
 import { sleep } from 'k6'
 import exec from 'k6/execution'
-import { ADMIN, SELECT, VOL, expectEq, json, makePdf, putFile, req, thresholds, who } from './lib.js'
+import { ADMIN, PS_PREFIX, SELECT, VOL, expectEq, json, makePdf, putFile, req, thresholds, who } from './lib.js'
 
 export const options = {
   scenarios: {
@@ -51,7 +51,7 @@ export function outsider(data) {
   const sub = data.others[me()]
   if (!sub) return
   while (Date.now() < data.start) sleep(0.05)
-  req('POST', '/round2/hold', { problemStatementId: 'AI-01' }, who(sub), [403]) // not selected: must be refused
+  req('POST', '/round2/hold', { problemStatementId: `${PS_PREFIX}AI-01` }, who(sub), [403]) // not selected: must be refused
 }
 
 export function verify() {

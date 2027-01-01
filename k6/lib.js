@@ -1,5 +1,6 @@
 import http from 'k6/http'
 import { check, fail } from 'k6'
+import { SharedArray } from 'k6/data'
 import { Counter } from 'k6/metrics'
 
 export const API = __ENV.API_URL || 'http://localhost:3002'
@@ -8,18 +9,26 @@ export const REVIEWERS = Number(__ENV.REVIEWERS || 12)
 export const SELECT = Number(__ENV.SELECT || 30)
 export const unexpected = new Counter('unexpected_responses')
 
-export const who = (sub, roles = 'participant') => ({ 'x-dev-user': `${sub}|${sub}@load.test|${roles}`, 'content-type': 'application/json' })
+// Against the deployed system every person has a real sign-in token (see live.mjs). Locally a test header does the job.
+const LIVE = __ENV.USERS_FILE ? new SharedArray('people', () => JSON.parse(open(__ENV.USERS_FILE))) : null
+const at = {}
+if (LIVE) for (let i = 0; i < LIVE.length; i++) { const p = LIVE[i]; at[p.label] = i; at[p.sub] = i }
+export const subOf = (label) => (LIVE ? LIVE[at[label]].sub : label)
+export const PS_PREFIX = __ENV.PS_PREFIX || ''
+
+export const who = (sub, roles = 'participant') => LIVE ? { authorization: `Bearer ${LIVE[at[sub]].token}`, 'content-type': 'application/json' } : ({ 'x-dev-user': `${sub}|${sub}@load.test|${roles}`, 'content-type': 'application/json' })
 export const ADMIN = who('load-admin', 'admin')
 export const VOL = (i) => who(`load-vol-${i}`, 'volunteer')
 export const teamSub = (i) => `load-team-${String(i).padStart(3, '0')}`
 
+const ID = /load-[a-z]+-\d+|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g
 /** Calls the API and records anything outside `ok` statuses as an error. */
 export function req(method, path, body, headers, ok = [200, 201]) {
   const res = http.request(method, `${API}${path}`, body === undefined ? null : JSON.stringify(body), {
-    headers, tags: { name: `${method} ${path.replace(/load-[a-z]+-\d+/g, ':id').replace(/\?.*/, '')}` },
+    headers, tags: { name: `${method} ${path.replace(ID, ':id').replace(/\?.*/, '')}` },
     responseCallback: http.expectedStatuses(...ok),
   })
-  const good = check(res, { [`${method} ${path.split('?')[0].replace(/load-[a-z]+-\d+/g, ':id')} -> ${ok.join('/')}`]: (r) => ok.includes(r.status) })
+  const good = check(res, { [`${method} ${path.split('?')[0].replace(ID, ':id')} -> ${ok.join('/')}`]: (r) => ok.includes(r.status) })
   if (!good) {
     unexpected.add(1)
     console.error(`${method} ${path} -> ${res.status} ${String(res.body).slice(0, 200)}`)

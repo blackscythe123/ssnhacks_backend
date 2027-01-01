@@ -1,12 +1,22 @@
 import { TransactWriteCommand, type TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb'
 import { config } from '../config.js'
+import { HTTPException } from 'hono/http-exception'
 import { ddb, key } from './db.js'
-import { failedIndex, fail, isCancelled, randomId } from './http.js'
+import { failedIndex, fail, isCancelled, isConflict, randomId } from './http.js'
 import { scanType, type Hold, type ReceiptFlagsLike } from './model.js'
 
 type Items = NonNullable<TransactWriteCommandInput['TransactItems']>
 const T = () => config.tableName
-const tx = (items: Items) => ddb.send(new TransactWriteCommand({ TransactItems: items }))
+/** All or nothing. In a rush many teams change the same slot count at once, and AWS cancels some: those wait a moment and go again. */
+async function tx(items: Items) {
+  for (let n = 0; n < 12; n++) {
+    try { return await ddb.send(new TransactWriteCommand({ TransactItems: items })) } catch (e) {
+      if (!isConflict(e)) throw e
+      await new Promise((r) => setTimeout(r, Math.random() * Math.min(500, 30 * 2 ** n)))
+    }
+  }
+  return fail(503, 'Too many people are doing this right now. Please try again')
+}
 
 /** After the timer ends the slot stays theirs this long, so a team that has paid can still send its receipt. */
 export const RECEIPT_GRACE_MS = 5 * 60_000
@@ -118,7 +128,8 @@ export async function releaseExpiredHolds(at = Date.now()) {
       ])
       released++
     } catch (e) {
-      if (!isCancelled(e)) throw e // someone else released or confirmed it first
+      // Someone else released or confirmed it first, or the row is busy: the next minute's run gets it.
+      if (!isCancelled(e) && !(e instanceof HTTPException)) throw e
     }
   }
   return released

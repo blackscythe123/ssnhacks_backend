@@ -1,7 +1,7 @@
 import { HTTPException } from 'hono/http-exception'
 import type { ZodType } from 'zod'
 
-export const fail = (status: 400 | 401 | 403 | 404 | 409 | 410 | 422 | 429, message: string): never => {
+export const fail = (status: 400 | 401 | 403 | 404 | 409 | 410 | 422 | 429 | 503, message: string): never => {
   throw new HTTPException(status, { message })
 }
 
@@ -18,6 +18,10 @@ export async function body<T>(req: { json(): Promise<unknown> }, schema: ZodType
 
 export const isCancelled = (e: unknown): e is { CancellationReasons?: { Code?: string }[] } =>
   (e as { name?: string }).name === 'TransactionCanceledException'
+
+/** Cancelled only because someone else was writing the same row at that instant: nothing is wrong with the request. */
+export const isConflict = (e: unknown) => isCancelled(e) && failedIndex(e) === -1
+  && (e.CancellationReasons ?? []).some((r) => r.Code === 'TransactionConflict')
 
 /** Index of the first transaction item whose condition failed, or -1. */
 export const failedIndex = (e: { CancellationReasons?: { Code?: string }[] }) =>

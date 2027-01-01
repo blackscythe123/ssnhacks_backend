@@ -19,13 +19,13 @@ const up = async () => { for (let i = 0; i < 50; i++) { try { if ((await fetch(`
 let failed = false
 try {
   await up()
-  for (const phase of ['round1', 'judging', 'round2']) {
+  for (const phase of ['round1', 'spike', 'judging', 'round2']) {
     console.log(`\n=== k6 phase: ${phase} ===`)
     // Async on purpose: a blocking spawn would stop us draining the API's output.
     const code = await new Promise((done) => spawn(k6, ['run', '--quiet', '-e', `API_URL=http://localhost:${port}`, `k6/${phase}.js`], { stdio: 'inherit', env }).on('close', done).on('error', (e) => { console.error(e.message); done(1) }))
     if (code !== 0) { failed = true; console.error(`phase ${phase} failed (exit ${code})`); break }
   }
-  // 300 round 1 results + 30 payment approvals.
+  // 300 round 1 results + 30 payment approvals (the default sizes).
   if (!failed && emails !== 330) { failed = true; console.error(`expected 330 emails, saw ${emails}`) }
   console.log(`\nemails the API would have sent: ${emails}`)
 } finally {

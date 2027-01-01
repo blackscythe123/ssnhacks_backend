@@ -26,4 +26,6 @@ Each locked decision has a test or check that fails the build if it is broken.
 - After the pay timer ends, the slot is kept 5 more minutes for the receipt. A team that paid but lost its slot sends its payment for any free slot, and is never asked to pay again. Slots are never oversold. Guarded by `test/flow.test.ts`.
 - A volunteer can ask for a new receipt. The team keeps its slot until someone approves or rejects it.
 - Emails share one black and white design in `src/lib/email-template.ts`, always with a plain text copy. `test/email.test.ts` guards it.
+- When two teams change the same slot count at once, AWS cancels one. The API waits a moment and tries again, and never blames the team. Guarded by `test/conflict.test.ts`.
+- `pnpm load:live` runs the 300-team event on the deployed system. It refuses once real teams exist, and cleans up only its own accounts. Guarded by `test/live-load.test.ts`.
 - Not built yet: checking a team in by name.
