@@ -32,4 +32,5 @@ Each locked decision has a test or check that fails the build if it is broken.
 - `PHASES=browser pnpm load:live` walks one team through the live pages in real Chrome. `pnpm load:site` loads the public pages.
 - Campus Wi-Fi may block ssncc.in sites. Check them from the venue network before the event.
 - The pay timer follows the server's clock, so a phone with a wrong clock shows the right time. Guarded by `web/e2e/safety.spec.ts`.
+- CloudFormation deploys the live system. `infra/terraform` is a matching copy, not in use. `test/terraform.test.ts` fails if they differ, and `infra/terraform/compare.mjs` compares it with the live system.
 - Not built yet: checking a team in by name.

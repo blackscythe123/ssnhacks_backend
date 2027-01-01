@@ -67,7 +67,7 @@ Calls need `Authorization: Bearer <Cognito ID token>`.
 
 ## What runs where (Mumbai, ap-south-1)
 
-Browser -> CloudFront + S3 (dashboard) -> API Gateway (checks the login) -> Lambda (Hono API) -> DynamoDB, private S3 files, SES email. Cognito holds the accounts. All of it is in one CloudFormation stack, `ssnhacks`.
+Browser -> CloudFront + S3 (dashboard) -> API Gateway (checks the login) -> Lambda (Hono API) -> DynamoDB, private S3 files, SES email. Cognito holds the accounts. All of it is in one CloudFormation stack, `ssnhacks`. A matching Terraform copy is in `infra/terraform` (see its README before using it). Load test results are in `docs/load-test-report.md`.
 
 **Idle cost:** close to nothing. Every service bills by use and no server stays on. Small storage charges for files, logs and database backups can add up to a few cents.
 

@@ -11,3 +11,8 @@ coverage/
 web/e2e/shots/
 test-results/
 playwright-report/
+
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
